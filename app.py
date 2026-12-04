@@ -64,7 +64,6 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
             fresp.append({"functionResponse": {"name": fn, "response": {"result": out}}})
         contents.append({"role": "user", "parts": fresp})
     return "تم تنفيذ المهام بنجاح.", media
-
 @app.route("/manifest.json")
 def manifest():
     return jsonify({"name":"Mustafa AI Pro","short_name":"Mustafa AI","start_url":"/","display":"standalone","background_color":"#0b0f19","theme_color":"#0b0f19","icons":[{"src":"/static/icon.png","sizes":"512x512","type":"image/png"}]})
@@ -146,3 +145,37 @@ def index():
         cur = db.execute("INSERT INTO rooms(username, title) VALUES(?,?)", (u, "الرئيسية")); db.commit()
         rooms = [(cur.lastrowid, "الرئيسية")]
     rid = int(request.args.get("room", rooms[0][0]))
+    hist = db.execute("SELECT sender, text, mtype, murl FROM msgs WHERE room_id=? ORDER BY id ASC", (rid,)).fetchall()
+    urow = db.execute("SELECT points FROM users WHERE username=?", (u,)).fetchone()
+    pts = urow[0] if urow else 5
+    db.close()
+    return render_template_string(HTML_UI, user=u, is_owner=ow, pts=pts, rooms=rooms, cur_room=rid, hist=hist)
+
+@app.route("/chat", methods=["POST"])
+def chat():
+    os.makedirs("static/outputs", exist_ok=True)
+    msg = request.form.get("msg", "").strip(); rid = int(request.form.get("room", 1))
+    im = request.files.get("image"); pd = request.files.get("pdf")
+    u = session.get("user", "زائر"); ow = session.get("is_owner", False); db = get_db()
+    if not ow:
+        row = db.execute("SELECT points FROM users WHERE username=?", (u,)).fetchone()
+        if not row:
+            db.execute("INSERT INTO users(username, password, points) VALUES(?,?,5)", (u, "guest")); db.commit(); pts = 5
+        else: pts = row[0]
+        if pts <= 0: db.close(); return jsonify({"reply": "⚠️ انتهى رصيدك! افتح القائمة الجانبية ☰ واشحن رصيدك."})
+        db.execute("UPDATE users SET points=points-1 WHERE username=?", (u,)); db.commit()
+    db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "user", msg, "", "")); db.commit()
+    mems = "\n".join([x[0] for x in db.execute("SELECT fact FROM mems WHERE username=?", (u,)).fetchall()])
+    hist = "\n".join([f"{x[0]}:{x[1][:150]}" for x in db.execute("SELECT sender, text FROM msgs WHERE room_id=? ORDER BY id DESC LIMIT 8", (rid,)).fetchall()[::-1]])
+    db.close()
+    full_msg = f"{msg}\n\nمحتوى ملف PDF المرفق:\n{read_pdf(pd)}" if pd else msg
+    b64 = base64.b64encode(im.read()).decode() if im else None
+    rp, media = run_agent(full_msg, ow, u, mems, hist, img_b64=b64, mime=im.mimetype if im else "image/jpeg")
+    db = get_db()
+    mtype = "video" if "video" in media else ("image" if "image" in media else "")
+    murl = media.get("video") or media.get("image") or ""
+    db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "ai", rp, mtype, murl)); db.commit(); db.close()
+    return jsonify({"reply": rp, "image": media.get("image"), "video": media.get("video")})
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
