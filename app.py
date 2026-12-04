@@ -2,6 +2,7 @@ import os, re, base64, random, string, requests
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
 from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video
+from ui import HTML_UI
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "mustafa_cloud_secret_2026")
@@ -64,44 +65,84 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
         contents.append({"role": "user", "parts": fresp})
     return "تم تنفيذ المهام بنجاح.", media
 
-HTML_UI = """<!DOCTYPE html><html lang=ar dir=rtl><head><meta charset=UTF-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Mustafa AI Pro</title><link rel=manifest href=/manifest.json><script src="https://jsdelivr.net"></script><script>if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')</script><style>
-*{box-sizing:border-box}body{background:#0b0f19;color:#e2e8f0;font-family:system-ui,-apple-system,sans-serif;margin:0;display:flex;flex-direction:column;height:100dvh}
-header{background:#111827;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1f2937}
-.badge{background:#2563eb;padding:4px 10px;border-radius:12px;font-size:12px;font-weight:bold}.owner{background:#059669}
-#sb{position:fixed;top:0;right:-290px;width:280px;height:100%;background:#111827;border-left:1px solid #1f2937;z-index:50;transition:.25s;padding:15px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
-#sb.open{right:0}#ov{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:40}#ov.open{display:block}
-.card{background:#1e293b;padding:10px;border-radius:12px;border:1px solid #334155}
-.sb-in{width:100%;background:#0f172a;border:1px solid #334155;color:#fff;padding:8px;border-radius:8px;margin-top:6px;font-size:13px}
-.rm{display:flex;justify-content:space-between;align-items:center;background:#1e293b;color:#cbd5e1;padding:7px 10px;border-radius:8px;font-size:13px;text-decoration:none;margin-top:5px}.act{background:#2563eb;color:#fff}
-.bot-btn{width:100%;text-align:right;background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:8px;border-radius:8px;margin-top:5px;cursor:pointer;font-size:12px}
-#chat{flex:1;overflow-y:auto;padding:14px 14px 105px 14px;display:flex;flex-direction:column;gap:12px}
-.msg{max-width:90%;padding:12px 14px;border-radius:16px;line-height:1.7;word-wrap:break-word}
-.user{background:#2563eb;align-self:flex-start;white-space:pre-wrap}.ai{background:#161e2e;align-self:flex-end;border:1px solid #2d3748;width:90%}
-.ai h1,.ai h2,.ai h3{color:#38bdf8;margin:8px 0 4px 0}.ai table{width:100%;border-collapse:collapse;margin:8px 0;font-size:13px}.ai th,.ai td{border:1px solid #334155;padding:6px 8px;text-align:right}.ai th{background:#1e293b}
-.ai blockquote{border-right:3px solid #38bdf8;margin:6px 0;padding:4px 10px;background:#0f172a;border-radius:6px}
-pre{background:#090d16;padding:10px;border-radius:10px;overflow-x:auto;direction:ltr;text-align:left;border:1px solid #334155;position:relative}
-img,video{max-width:100%;border-radius:12px;margin-top:8px}
-footer{position:fixed;bottom:0;left:0;right:0;background:#111827;padding:8px 10px;display:flex;gap:6px;align-items:center;border-top:1px solid #1f2937}
-input[type=text]{flex:1;background:#1f2937;border:none;color:#fff;padding:10px 12px;border-radius:12px;outline:none;min-width:60px}
-button,label{background:#2563eb;color:#fff;border:none;padding:9px 11px;border-radius:10px;font-weight:bold;cursor:pointer;font-size:13px}
-</style></head><body>
-<div id=ov onclick=tgl()></div>
-<aside id=sb>
-  <div style="display:flex;justify-content:space-between;align-items:center"><b>🧠 Mustafa AI Pro</b><button onclick=tgl() style="background:#334155;padding:4px 9px">✕</button></div>
-  <div class=card>
-    <div style="font-size:13px;font-weight:bold">👤 الحساب: {{user}}</div>
-    {% if not is_owner %}
-      <input id=em class=sb-in type=email placeholder="البريد الإلكتروني (أو اسمك)">
-      <input id=pw class=sb-in type=password placeholder="كلمة المرور">
-      <button onclick=login() style="width:100%;margin-top:7px">تسجيل الدخول / إنشاء حساب</button>
-      <div style="display:flex;gap:5px;margin-top:7px"><input id=cd class=sb-in style="margin:0" placeholder="كود الشحن"><button onclick=redeem() style="background:#d97706">شحن</button></div>
-    {% else %}
-      <a href=/admin style="display:block;text-align:center;background:#059669;color:#fff;padding:7px;border-radius:8px;text-decoration:none;margin-top:7px;font-size:13px">⚙️ لوحة تحكم المالك</a>
-    {% endif %}
-    <a href=/gallery style="display:block;text-align:center;background:#1e40af;color:#fff;padding:7px;border-radius:8px;text-decoration:none;margin-top:6px;font-size:13px">📂 معرض الصور والفيديو</a>
-  </div>
-  <div class=card>
-    <div style="font-size:12px;color:#94a3b8;font-weight:bold">🤖 الروبوتات السريعة</div>
-    <button class=bot-btn onclick="useBot('اكتب لي مقالاً احترافياً متوافقاً مع SEO ومنسقاً بعناوين وجداول حول: ')">📝 روبوت مقالات المدونة</button>
-    <button class=bot-btn onclick="useBot('ابحث لي في الإنترنت الآن عن أحدث المعلومات حول: ')">🌐 روبوت البحث الحي</button>
-    <button class=bot-btn onclick="useBot('صمم لي صورة عالية الدقة واكتب فوقها بالعربي: ')">🎨 روبوت التصميم والكتابة</button>
+@app.route("/manifest.json")
+def manifest():
+    return jsonify({"name":"Mustafa AI Pro","short_name":"Mustafa AI","start_url":"/","display":"standalone","background_color":"#0b0f19","theme_color":"#0b0f19","icons":[{"src":"/static/icon.png","sizes":"512x512","type":"image/png"}]})
+
+@app.route("/sw.js")
+def sw():
+    return "self.addEventListener('fetch',e=>{});", 200, {"Content-Type":"application/javascript"}
+
+@app.route("/tts", methods=["POST"])
+def tts():
+    return jsonify({"url": make_tts(request.json.get("text", ""))})
+
+@app.route("/gallery")
+def gallery():
+    os.makedirs("static/outputs", exist_ok=True)
+    fs = sorted(os.listdir("static/outputs"), reverse=True)
+    it = "".join([f"<video controls src=/static/outputs/{f} style=width:100%;margin-top:10px></video>" if f.endswith(".mp4") else f"<img src=/static/outputs/{f} style=width:100%;margin-top:10px>" for f in fs if not f.startswith("tmp_") and f.endswith((".mp4",".jpg"))])
+    return f"<html dir=rtl style=background:#0b0f19;color:#fff;font-family:sans-serif;padding:15px><a href=/ style=color:#38bdf8>⬅️ رجوع</a><h3>📂 المعرض</h3>{it}</html>"
+
+@app.route("/admin", methods=["GET", "POST"])
+def admin():
+    if not session.get("is_owner"): return "غير مصرح", 403
+    db = get_db()
+    if request.method == "POST":
+        pts = int(request.form.get("pts", 50))
+        code = "M-" + "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
+        db.execute("INSERT INTO codes(code, points) VALUES(?,?)", (code, pts)); db.commit()
+    codes = db.execute("SELECT code, points, used FROM codes ORDER BY rowid DESC LIMIT 20").fetchall()
+    users = db.execute("SELECT username, points FROM users").fetchall()
+    db.close()
+    c_html = "".join([f"<li><b>{c[0]}</b> ({c[1]} نقطة) - {'مستخدم' if c[2] else 'جاهز'}</li>" for c in codes])
+    u_html = "".join([f"<li>{u[0]} : {u[1]} نقطة</li>" for u in users])
+    return f"<html dir=rtl style=background:#0b0f19;color:#fff;font-family:sans-serif;padding:15px><a href=/ style=color:#38bdf8>⬅️ رجوع</a><h2>⚙️ لوحة تحكم المالك</h2><form method=post><input name=pts type=number value=50 style=padding:8px> <button style=padding:8px>توليد كود شحن</button></form><h3>الأكواد:</h3><ul>{c_html}</ul><h3>المستخدمون:</h3><ul>{u_html}</ul></html>"
+
+@app.route("/auth", methods=["POST"])
+def auth():
+    d = request.json; u, p = d.get("u","").strip(), d.get("p","").strip()
+    if p == OWNER_PASS:
+        session["user"] = "مصطفى"; session["is_owner"] = True
+        return jsonify({"ok": True})
+    db = get_db()
+    row = db.execute("SELECT password FROM users WHERE username=?", (u,)).fetchone()
+    if row:
+        if row[0] == p: session["user"] = u; session["is_owner"] = False; db.close(); return jsonify({"ok": True})
+        db.close(); return jsonify({"ok": False, "msg": "كلمة المرور خاطئة"})
+    db.execute("INSERT INTO users(username, password, points) VALUES(?,?,10)", (u, p)); db.commit(); db.close()
+    session["user"] = u; session["is_owner"] = False
+    return jsonify({"ok": True})
+
+@app.route("/redeem", methods=["POST"])
+def redeem():
+    u = session.get("user", "زائر")
+    if u == "زائر": return jsonify({"ok": False, "msg": "سجّل دخولك أولاً بالبريد الإلكتروني"})
+    code = request.json.get("code", "").strip().upper()
+    db = get_db()
+    row = db.execute("SELECT points, used FROM codes WHERE code=?", (code,)).fetchone()
+    if not row or row[1]: db.close(); return jsonify({"ok": False, "msg": "الكود غير صالح أو مستخدم"})
+    db.execute("UPDATE codes SET used=1 WHERE code=?", (code,))
+    db.execute("UPDATE users SET points=points+? WHERE username=?", (row[0], u))
+    db.commit(); db.close()
+    return jsonify({"ok": True, "msg": f"تم شحن {row[0]} نقطة بنجاح!"})
+
+@app.route("/room", methods=["POST", "DELETE"])
+def room():
+    u = session.get("user", "زائر"); db = get_db()
+    if request.method == "POST":
+        cur = db.execute("INSERT INTO rooms(username, title) VALUES(?,?)", (u, request.json.get("title","محادثة")))
+        rid = cur.lastrowid; db.commit(); db.close()
+        return jsonify({"id": rid})
+    db.execute("DELETE FROM rooms WHERE id=? AND username=?", (request.args.get("id"), u))
+    db.execute("DELETE FROM msgs WHERE room_id=?", (request.args.get("id"),)); db.commit(); db.close()
+    return jsonify({"ok": True})
+
+@app.route("/")
+def index():
+    u = session.get("user", "زائر"); ow = session.get("is_owner", False); db = get_db()
+    rooms = db.execute("SELECT id, title FROM rooms WHERE username=?", (u,)).fetchall()
+    if not rooms:
+        cur = db.execute("INSERT INTO rooms(username, title) VALUES(?,?)", (u, "الرئيسية")); db.commit()
+        rooms = [(cur.lastrowid, "الرئيسية")]
+    rid = int(request.args.get("room", rooms[0][0]))
