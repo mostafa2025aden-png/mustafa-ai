@@ -1,8 +1,8 @@
 HTML_UI = """<!DOCTYPE html><html lang=ar dir=rtl><head><meta charset=UTF-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Mustafa AI Pro</title><link rel=manifest href=/manifest.json><script src="https://jsdelivr.net"></script><script>if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')</script><style>
-*{box-sizing:border-box}body{background:#0b0f19;color:#e2e8f0;font-family:system-ui,-apple-system,sans-serif;margin:0;display:flex;flex-direction:column;height:100dvh}
+*{box-sizing:border-box}body{background:#0b0f19;color:#e2e8f0;font-family:system-ui,sans-serif;margin:0;display:flex;flex-direction:column;height:100dvh}
 header{background:#111827;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1f2937}
 .badge{background:#2563eb;padding:4px 10px;border-radius:12px;font-size:12px;font-weight:bold}.owner{background:#059669}
-#sb{position:fixed;top:0;right:-290px;width:280px;height:100%;background:#111827;border-left:1px solid #1f2937;z-index:50;transition:.25s;padding:15px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+#sb{position:fixed;top:0;right:-290px;width:280px;height:100%;background:#111827;border-left:1px solid #1f2937;z-index:50;transition:.25s;padding:14px;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
 #sb.open{right:0}#ov{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:40}#ov.open{display:block}
 .card{background:#1e293b;padding:10px;border-radius:12px;border:1px solid #334155}
 .sb-in{width:100%;background:#0f172a;border:1px solid #334155;color:#fff;padding:8px;border-radius:8px;margin-top:6px;font-size:13px}
@@ -11,8 +11,7 @@ header{background:#111827;padding:10px 14px;display:flex;justify-content:space-b
 #chat{flex:1;overflow-y:auto;padding:14px 14px 105px 14px;display:flex;flex-direction:column;gap:12px}
 .msg{max-width:90%;padding:12px 14px;border-radius:16px;line-height:1.7;word-wrap:break-word}
 .user{background:#2563eb;align-self:flex-start;white-space:pre-wrap}.ai{background:#161e2e;align-self:flex-end;border:1px solid #2d3748;width:90%}
-.ai h1,.ai h2,.ai h3{color:#38bdf8;margin:8px 0 4px 0}.ai table{width:100%;border-collapse:collapse;margin:8px 0;font-size:13px}.ai th,.ai td{border:1px solid #334155;padding:6px 8px;text-align:right}.ai th{background:#1e293b}
-.ai blockquote{border-right:3px solid #38bdf8;margin:6px 0;padding:4px 10px;background:#0f172a;border-radius:6px}
+.ai h1,.ai h2,.ai h3{color:#38bdf8;margin:8px 0 4px 0}.ai table{width:100%;border-collapse:collapse;margin:8px 0;font-size:13px}.ai th,.ai td{border:1px solid #334155;padding:6px;text-align:right}.ai th{background:#1e293b}
 pre{background:#090d16;padding:10px;border-radius:10px;overflow-x:auto;direction:ltr;text-align:left;border:1px solid #334155;position:relative}
 img,video{max-width:100%;border-radius:12px;margin-top:8px}
 footer{position:fixed;bottom:0;left:0;right:0;background:#111827;padding:8px 10px;display:flex;gap:6px;align-items:center;border-top:1px solid #1f2937}
@@ -55,8 +54,8 @@ button,label{background:#2563eb;color:#fff;border:none;padding:9px 11px;border-r
   {% for m in hist %}<div class="msg {{m[0]}}">{{m[1]}}{% if m[2]=='image' %}<br><img src="{{m[3]}}">{% elif m[2]=='video' %}<br><video controls src="{{m[3]}}"></video>{% endif %}</div>{% endfor %}
 </div>
 <footer>
-  <label title="صورة">📷<input type=file id=img accept=image/* hidden onchange="hint('✅ تم اختيار الصورة')"></label>
-  <label title="ملف PDF" style="background:#7c3aed">📄<input type=file id=pdf accept=".pdf,.txt" hidden onchange="hint('✅ تم اختيار الملف')"></label>
+  <label>📷<input type=file id=img accept=image/* hidden onchange="hint('✅ تم اختيار الصورة')"></label>
+  <label style="background:#7c3aed">📄<input type=file id=pdf accept=".pdf,.txt" hidden onchange="hint('✅ تم اختيار الملف')"></label>
   <button onclick=mic() style="background:#059669">🎤</button>
   <input type=text id=inp placeholder="اطلب أي شيء من Mustafa AI..." onkeypress="if(event.key==='Enter')send()">
   <button onclick=send()>إرسال</button>
@@ -75,3 +74,5 @@ async function speak(t){let r=await fetch('/tts',{method:'POST',headers:{'Conten
 function renderMD(el,txt){el.innerHTML=marked.parse(txt);el.querySelectorAll('pre').forEach(p=>{let b=document.createElement('button');b.textContent='نسخ';b.style.cssText='position:absolute;top:6px;right:6px;padding:2px 7px;font-size:11px';b.onclick=()=>navigator.clipboard.writeText(p.innerText.replace(/^نسخ\n?/,''));p.appendChild(b)})}
 document.querySelectorAll('.msg.ai').forEach(el=>renderMD(el,el.textContent));
 async function send(){let inp=document.getElementById('inp'),txt=inp.value.trim(),im=document.getElementById('img').files[0],pd=document.getElementById('pdf').files[0];if(!txt&&!im&&!pd)return;inp.value='';inp.placeholder='اطلب أي شيء من Mustafa AI...';add(txt||(im?'[صورة]':'[ملف PDF]'),'user');let ld=add('⏳ الروبوتات الذكية تعمل على طلبك...','ai');let fd=new FormData();fd.append('msg',txt||'حلل المحتوى المرفق بالتفصيل');fd.append('room',ROOM);if(im){fd.append('image',im);document.getElementById('img').value=''}if(pd){fd.append('pdf',pd);document.getElementById('pdf').value=''}let r=await fetch('/chat',{method:'POST',body:fd});let d=await r.json();renderMD(ld,d.reply);let sb=document.createElement('button');sb.textContent='🔊 استماع';sb.style.cssText='padding:3px 8px;font-size:11px;margin-top:6px';sb.onclick=()=>speak(d.reply);ld.appendChild(sb);if(window.autoSpk){window.autoSpk=false;speak(d.reply)}if(d.image)ld.innerHTML+='<br><img src="'+d.image+'">';if(d.video)ld.innerHTML+='<br><video controls src="'+d.video+'"></video>';document.getElementById('chat').scrollTop=999999}
+function add(t,c){let d=document.createElement('div');d.className='msg '+c;d.textContent=t;document.getElementById('chat').appendChild(d);document.getElementById('chat').scrollTop=999999;return d}
+</script></body></html>"""
