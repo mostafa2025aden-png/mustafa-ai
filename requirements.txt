@@ -3,3 +3,7 @@ gunicorn
 requests
 edge-tts
 pypdf
+imageio-ffmpeg
+pillow
+arabic-reshaper
+python-bidi
