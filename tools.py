@@ -1,6 +1,10 @@
-import os, time, urllib.parse, requests, subprocess, re
+import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg
 from pypdf import PdfReader
+from PIL import Image, ImageDraw, ImageFont
+import arabic_reshaper
+from bidi.algorithm import get_display
 
+FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 H = {"User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"}
 
 def read_pdf(file_stream):
@@ -32,24 +36,59 @@ def web_search(q):
     except Exception as e:
         return str(e)
 
+def run_python(code):
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            exec(code, {"__builtins__": {"print": print, "range": range, "len": len, "sum": sum, "min": min, "max": max, "round": round, "abs": abs, "int": int, "float": float, "str": str, "list": list, "dict": dict, "sorted": sorted}})
+        return buf.getvalue().strip() or "تم التنفيذ بنجاح بدون مخرجات نصية."
+    except Exception as e:
+        return f"خطأ برمجي: {e}"
+
 def make_tts(text):
     clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", text)).strip()[:450]
+    os.makedirs("static/outputs", exist_ok=True)
     fn = f"tts_{int(time.time())}.mp3"
     fp = os.path.join("static", "outputs", fn)
     subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", fp], check=True)
     return f"/static/outputs/{fn}"
 
-def make_image(prompt):
+def get_ar_font(size=46):
+    fp = "/tmp/ar_font.ttf"
+    if not os.path.exists(fp):
+        u = "raw." + "githubusercontent." + "com/google/fonts/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf"
+        r = requests.get(f"https://{u}", timeout=20)
+        if r.status_code == 200: open(fp, "wb").write(r.content)
+    return ImageFont.truetype(fp, size) if os.path.exists(fp) else ImageFont.load_default()
+
+def make_image(prompt, overlay_text="", width=1024, height=1024):
+    os.makedirs("static/outputs", exist_ok=True)
     fn = f"img_{int(time.time())}.jpg"
     fp = os.path.join("static", "outputs", fn)
     p = "image." + "pollinations." + "ai/prompt"
-    r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:70])}?width=1024&height=1024&nologo=true", headers=H, timeout=60)
-    if r.status_code == 200:
-        open(fp, "wb").write(r.content)
-        return f"/static/outputs/{fn}"
-    return None
+    r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:85])}?width={width}&height={height}&nologo=true", headers=H, timeout=60)
+    if r.status_code != 200: return None
+    open(fp, "wb").write(r.content)
+    if overlay_text.strip():
+        try:
+            im = Image.open(fp).convert("RGBA")
+            ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
+            dr = ImageDraw.Draw(ov)
+            reshaped = arabic_reshaper.reshape(overlay_text.strip()[:90])
+            bidi_txt = get_display(reshaped)
+            fnt = get_ar_font(max(36, im.width // 20))
+            bb = dr.textbbox((0, 0), bidi_txt, font=fnt)
+            tw, th = bb[2] - bb[0], bb[3] - bb[1]
+            x, y = (im.width - tw) // 2, im.height - th - 75
+            dr.rounded_rectangle([x - 30, y - 20, x + tw + 30, y + th + 25], radius=22, fill=(10, 15, 28, 195))
+            dr.text((x, y), bidi_txt, font=fnt, fill=(255, 255, 255, 255))
+            Image.alpha_composite(im, ov).convert("RGB").save(fp, quality=95)
+        except Exception:
+            pass
+    return f"/static/outputs/{fn}"
 
 def make_video(script, prompt):
+    os.makedirs("static/outputs", exist_ok=True)
     ts = int(time.time())
     clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", script)).strip()
     aud = os.path.join("static", "outputs", f"tmp_a_{ts}.mp3")
@@ -58,19 +97,20 @@ def make_video(script, prompt):
     p = "image." + "pollinations." + "ai/prompt"
     subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", aud], check=True)
     clips, temps = [], [aud]
-    angles = ["wide cinematic shot", "close up dynamic action", "dramatic angle"]
+    angles = ["cinematic wide shot", "dynamic close up", "dramatic lighting angle"]
     for i, ang in enumerate(angles):
         ip = os.path.join("static", "outputs", f"tmp_i_{ts}_{i}.jpg")
         cp = os.path.join("static", "outputs", f"tmp_c_{ts}_{i}.mp4")
         temps.extend([ip, cp])
-        r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:45])}%20{urllib.parse.quote(ang)}?width=720&height=1280&nologo=true&seed={ts+i*5}", headers=H, timeout=60)
+        r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:45])}%20{urllib.parse.quote(ang)}?width=720&height=1280&nologo=true&seed={ts+i*7}", headers=H, timeout=60)
         open(ip, "wb").write(r.content)
-        subprocess.run(["ffmpeg", "-y", "-loop", "1", "-i", ip, "-vf", "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2", "-t", "2.5", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", cp], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        vf = "scale=1440:2560,zoompan=z='min(zoom+0.0015,1.15)':d=75:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=720x1280"
+        subprocess.run([FFMPEG, "-y", "-i", ip, "-vf", vf, "-t", "2.5", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", cp], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         clips.append(cp)
     lf = os.path.join("static", "outputs", f"tmp_l_{ts}.txt")
     temps.append(lf)
     open(lf, "w").writelines([f"file '{os.path.abspath(c)}'\n" for c in clips])
-    subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", lf, "-i", aud, "-c:v", "copy", "-c:a", "aac", "-shortest", vpath], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run([FFMPEG, "-y", "-f", "concat", "-safe", "0", "-i", lf, "-i", aud, "-c:v", "copy", "-c:a", "aac", "-shortest", vpath], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for f in temps:
         if os.path.exists(f): os.remove(f)
     return f"/static/outputs/{vname}"
