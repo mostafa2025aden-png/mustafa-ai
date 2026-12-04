@@ -1,4 +1,4 @@
-import os, re, base64, random, string, requests
+import os, re, base64, random, string, request
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
 from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video
@@ -8,26 +8,32 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "mustafa_cloud_secret_2026")
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 OWNER_PASS = os.environ.get("OWNER_PASSWORD", "Mustafa2026@")
+GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
+REPO_NAME = "mostafa2025aden-png/mustafa-ai"
+
+def github_self_edit(filename, new_content, commit_msg="AI Self-Upgrade"):
+    if not GITHUB_TOKEN: return "مفتاح GITHUB_TOKEN غير مضاف."
+    u = "https://api." + f"https://github.com{REPO_NAME}/contents/{filename}"
+    h = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
+    r = requests.get(u, headers=h, timeout=15).json()
+    payload = {"message": commit_msg, "content": base64.b64encode(new_content.encode()).decode()}
+    if r.get("sha"): payload["sha"] = r["sha"]
+    res = requests.put(u, headers=h, json=payload, timeout=20)
+    return "تم تطوير الكود وحفظه في GitHub بنجاح! سيتحدث التطبيق خلال دقيقة." if res.status_code in (200, 201) else f"فشل: {res.text[:120]}"
 
 TOOLS_SPEC = [{"function_declarations": [
-    {"name": "live_search_bot", "description": "Search the internet in real time for news, prices, facts, or any current topic.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]}},
-    {"name": "url_reader_bot", "description": "Read and extract full text content from any webpage URL.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
-    {"name": "image_studio_bot", "description": "Generate high-resolution AI images and optionally overlay Arabic or English text cleanly on the image.", "parameters": {"type": "OBJECT", "properties": {"prompt": {"type": "STRING", "description": "Detailed English visual prompt"}, "overlay_text": {"type": "STRING", "description": "Text to write on the image if requested, else empty"}}, "required": ["prompt"]}},
-    {"name": "video_studio_bot", "description": "Create a real narrated Arabic MP4 video with cinematic motion scenes.", "parameters": {"type": "OBJECT", "properties": {"script": {"type": "STRING", "description": "3 short engaging Arabic sentences for voiceover"}, "prompt": {"type": "STRING", "description": "English visual scene description"}}, "required": ["script", "prompt"]}},
-    {"name": "python_sandbox_bot", "description": "Execute Python code for exact math, data analysis, or logic verification.", "parameters": {"type": "OBJECT", "properties": {"code": {"type": "STRING"}}, "required": ["code"]}},
-    {"name": "auto_memory_bot", "description": "Save important facts, rules, or preferences about the user permanently.", "parameters": {"type": "OBJECT", "properties": {"fact": {"type": "STRING"}}, "required": ["fact"]}}
+    {"name": "live_search_bot", "description": "Search the internet in real time for news, prices, or facts.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]}},
+    {"name": "url_reader_bot", "description": "Read full text content from any webpage URL.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
+    {"name": "image_studio_bot", "description": "Generate high-resolution AI images and optionally overlay Arabic or English text cleanly.", "parameters": {"type": "OBJECT", "properties": {"prompt": {"type": "STRING"}, "overlay_text": {"type": "STRING"}}, "required": ["prompt"]}},
+    {"name": "video_studio_bot", "description": "Create a real narrated Arabic MP4 video with cinematic motion scenes.", "parameters": {"type": "OBJECT", "properties": {"script": {"type": "STRING"}, "prompt": {"type": "STRING"}}, "required": ["script", "prompt"]}},
+    {"name": "python_sandbox_bot", "description": "Execute Python code for exact math or data analysis.", "parameters": {"type": "OBJECT", "properties": {"code": {"type": "STRING"}}, "required": ["code"]}},
+    {"name": "auto_memory_bot", "description": "Save important facts or rules about the user permanently.", "parameters": {"type": "OBJECT", "properties": {"fact": {"type": "STRING"}}, "required": ["fact"]}},
+    {"name": "self_upgrade_bot", "description": "Owner ONLY: Read or update any file in GitHub repo (app.py, ui.py, tools.py) to self-upgrade features.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING", "description": "read or write"}, "filename": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}}
 ]}]
-
 def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg"):
     d = "generative" + "language." + "googleapis.com"
     url = f"https://{d}/v1beta/models/gemini-3.5-flash-lite:generateContent"
-    role = (
-        "أنت Mustafa AI، المساعد الذكي الفائق والمطور الخاص لمصطفى (المالك). "
-        "لديك 6 روبوتات ذاتية مدمجة في عقلك (البحث الحي، قراءة الروابط، استوديو الصور والكتابة عليها، استوديو الفيديو الناطق، مفسر بايثون، والذاكرة الذاتية). "
-        "استخدم الروبوت المناسب تلقائياً لأي طلب دون تردد. "
-        "نسّق ردودك دائماً باحترافية عالية باستخدام عناوين Markdown واضحة، قوائم منقطة، جداول مقارنة منظمة، ومربعات أكواد. "
-        "يُمنع منعاً باتاً توليد أو وصف أي محتوى إباحي أو خليع أو مخالف للأخلاق."
-    )
+    role = "أنت Mustafa AI، المساعد الذكي الفائق لمصطفى (المالك). لديك 7 روبوتات ذاتية (البحث الحي، قراءة الروابط، استوديو الصور والكتابة عليها، استوديو الفيديو، مفسر بايثون، الذاكرة الذاتية، والتطوير الذاتي للكود). نسّق ردودك دائماً بعناوين وجداول ومربعات أكواد Markdown. يُمنع أي محتوى خليع."
     parts = [{"text": prompt}]
     if img_b64: parts.append({"inline_data": {"mime_type": mime, "data": img_b64}})
     contents = [{"role": "user", "parts": parts}]
@@ -35,14 +41,10 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
     for _ in range(4):
         payload = {"systemInstruction": {"parts": [{"text": f"{role}\nالمستخدم: {user}\nالذاكرة:\n{mems}\nالسياق:\n{hist}"}]}, "contents": contents, "tools": TOOLS_SPEC}
         res = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=60).json()
-        cand = res.get("candidates", [{}])[0].get("content", {})
-        cparts = cand.get("parts", [])
-        if not cparts:
-            return f"تنبيه: {res.get('error', {}).get('message', 'تعذر الاتصال')}", media
+        cparts = res.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+        if not cparts: return f"تنبيه: {res.get('error', {}).get('message', 'تعذر الاتصال')}", media
         fcalls = [p["functionCall"] for p in cparts if "functionCall" in p]
-        if not fcalls:
-            txt = "".join([p.get("text", "") for p in cparts])
-            return txt, media
+        if not fcalls: return "".join([p.get("text", "") for p in cparts]), media
         contents.append({"role": "model", "parts": cparts})
         fresp = []
         for fc in fcalls:
@@ -60,10 +62,17 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
             elif fn == "auto_memory_bot":
                 db = get_db(); db.execute("INSERT INTO mems(username, fact) VALUES(?,?)", (user, args.get("fact", ""))); db.commit(); db.close()
                 out = "تم الحفظ في الذاكرة الدائمة."
+            elif fn == "self_upgrade_bot":
+                if not is_owner: out = "مرفوض: التطوير الذاتي للمالك فقط."
+                elif args.get("action") == "read":
+                    r = requests.get("https://raw." + f"https://githubusercontent.com{REPO_NAME}/main/{args.get('filename')}", timeout=15)
+                    out = r.text if r.status_code == 200 else "الملف غير موجود."
+                else: out = github_self_edit(args.get("filename"), args.get("content", ""))
             else: out = "أداة غير معروفة."
             fresp.append({"functionResponse": {"name": fn, "response": {"result": out}}})
         contents.append({"role": "user", "parts": fresp})
     return "تم تنفيذ المهام بنجاح.", media
+
 @app.route("/manifest.json")
 def manifest():
     return jsonify({"name":"Mustafa AI Pro","short_name":"Mustafa AI","start_url":"/","display":"standalone","background_color":"#0b0f19","theme_color":"#0b0f19","icons":[{"src":"/static/icon.png","sizes":"512x512","type":"image/png"}]})
@@ -75,7 +84,6 @@ def sw():
 @app.route("/tts", methods=["POST"])
 def tts():
     return jsonify({"url": make_tts(request.json.get("text", ""))})
-
 @app.route("/gallery")
 def gallery():
     os.makedirs("static/outputs", exist_ok=True)
@@ -88,15 +96,15 @@ def admin():
     if not session.get("is_owner"): return "غير مصرح", 403
     db = get_db()
     if request.method == "POST":
-        pts = int(request.form.get("pts", 50))
+        pts = int(request.form.get("pts", 10))
         code = "M-" + "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
         db.execute("INSERT INTO codes(code, points) VALUES(?,?)", (code, pts)); db.commit()
     codes = db.execute("SELECT code, points, used FROM codes ORDER BY rowid DESC LIMIT 20").fetchall()
     users = db.execute("SELECT username, points FROM users").fetchall()
     db.close()
-    c_html = "".join([f"<li><b>{c[0]}</b> ({c[1]} نقطة) - {'مستخدم' if c[2] else 'جاهز'}</li>" for c in codes])
-    u_html = "".join([f"<li>{u[0]} : {u[1]} نقطة</li>" for u in users])
-    return f"<html dir=rtl style=background:#0b0f19;color:#fff;font-family:sans-serif;padding:15px><a href=/ style=color:#38bdf8>⬅️ رجوع</a><h2>⚙️ لوحة تحكم المالك</h2><form method=post><input name=pts type=number value=50 style=padding:8px> <button style=padding:8px>توليد كود شحن</button></form><h3>الأكواد:</h3><ul>{c_html}</ul><h3>المستخدمون:</h3><ul>{u_html}</ul></html>"
+    c_html = "".join([f"<li><b>{c[0]}</b> ({c[1]} فيديو) - {'مستخدم' if c[2] else 'جاهز'}</li>" for c in codes])
+    u_html = "".join([f"<li>{u[0]} : {u[1]} فيديو</li>" for u in users])
+    return f"<html dir=rtl style=background:#0b0f19;color:#fff;font-family:sans-serif;padding:15px><a href=/ style=color:#38bdf8>⬅️ رجوع</a><h2>⚙️ لوحة تحكم المالك</h2><form method=post><input name=pts type=number value=10 style=padding:8px> <button style=padding:8px>توليد كود اشتراك</button></form><h3>الأكواد:</h3><ul>{c_html}</ul><h3>المستخدمون:</h3><ul>{u_html}</ul></html>"
 
 @app.route("/auth", methods=["POST"])
 def auth():
@@ -109,7 +117,7 @@ def auth():
     if row:
         if row[0] == p: session["user"] = u; session["is_owner"] = False; db.close(); return jsonify({"ok": True})
         db.close(); return jsonify({"ok": False, "msg": "كلمة المرور خاطئة"})
-    db.execute("INSERT INTO users(username, password, points) VALUES(?,?,10)", (u, p)); db.commit(); db.close()
+    db.execute("INSERT INTO users(username, password, points) VALUES(?,?,0)", (u, p)); db.commit(); db.close()
     session["user"] = u; session["is_owner"] = False
     return jsonify({"ok": True})
 
@@ -124,7 +132,7 @@ def redeem():
     db.execute("UPDATE codes SET used=1 WHERE code=?", (code,))
     db.execute("UPDATE users SET points=points+? WHERE username=?", (row[0], u))
     db.commit(); db.close()
-    return jsonify({"ok": True, "msg": f"تم شحن {row[0]} نقطة بنجاح!"})
+    return jsonify({"ok": True, "msg": f"تم شحن {row[0]} فيديو بنجاح!"})
 
 @app.route("/room", methods=["POST", "DELETE"])
 def room():
@@ -147,7 +155,7 @@ def index():
     rid = int(request.args.get("room", rooms[0][0]))
     hist = db.execute("SELECT sender, text, mtype, murl FROM msgs WHERE room_id=? ORDER BY id ASC", (rid,)).fetchall()
     urow = db.execute("SELECT points FROM users WHERE username=?", (u,)).fetchone()
-    pts = urow[0] if urow else 5
+    pts = urow[0] if urow else 0
     db.close()
     return render_template_string(HTML_UI, user=u, is_owner=ow, pts=pts, rooms=rooms, cur_room=rid, hist=hist)
 
@@ -157,12 +165,13 @@ def chat():
     msg = request.form.get("msg", "").strip(); rid = int(request.form.get("room", 1))
     im = request.files.get("image"); pd = request.files.get("pdf")
     u = session.get("user", "زائر"); ow = session.get("is_owner", False); db = get_db()
-    if not ow:
+    is_vid = ("فيديو" in msg and any(w in msg for w in ["صمم", "اصنع", "اعمل", "سوي", "video"]))
+    if not ow and is_vid:
         row = db.execute("SELECT points FROM users WHERE username=?", (u,)).fetchone()
-        if not row:
-            db.execute("INSERT INTO users(username, password, points) VALUES(?,?,5)", (u, "guest")); db.commit(); pts = 5
-        else: pts = row[0]
-        if pts <= 0: db.close(); return jsonify({"reply": "⚠️ انتهى رصيدك! افتح القائمة الجانبية ☰ واشحن رصيدك."})
+        pts = row[0] if row else 0
+        if pts <= 0:
+            db.close()
+            return jsonify({"reply": "🎬 **صناعة الفيديو مخصصة للمشتركين فقط!**\n\nافتح القائمة الجانبية **☰** -> سجّل دخولك وأدخل **كود الاشتراك** لتفعيل صناعة الفيديوهات."})
         db.execute("UPDATE users SET points=points-1 WHERE username=?", (u,)); db.commit()
     db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "user", msg, "", "")); db.commit()
     mems = "\n".join([x[0] for x in db.execute("SELECT fact FROM mems WHERE username=?", (u,)).fetchall()])
