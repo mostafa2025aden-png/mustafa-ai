@@ -23,8 +23,12 @@ img,video{max-width:100%;border-radius:12px;margin-top:8px}
 /* Floating Input Box */
 .floating-box-container{position:fixed;bottom:12px;left:12px;right:12px;z-index:80;display:flex;justify-content:center}
 .floating-box{width:100%;max-width:760px;background:#212121;border-radius:24px;border:1px solid #2f2f2f;padding:12px 14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 10px 25px rgba(0,0,0,0.5)}
-.preview-area{display:flex;gap:8px;flex-wrap:wrap;max-height:80px;overflow-y:auto}
+.preview-area{display:flex;gap:8px;flex-wrap:wrap;max-height:100px;overflow-y:auto}
 .preview-item{display:flex;align-items:center;gap:6px;background:#181818;padding:4px 8px;border-radius:8px;font-size:11px;border:1px solid #333}
+.preview-thumb{width:60px;height:60px;border-radius:8px;object-fit:cover;border:1px solid #444}
+.preview-thumb-wrap{position:relative;display:inline-flex;align-items:center}
+.preview-thumb-wrap .del-btn{position:absolute;top:-6px;right:-6px;background:#ef4444;color:#fff;border:none;border-radius:50%;width:20px;height:20px;font-size:11px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+
 .input-main-row{display:flex;align-items:center;gap:8px}
 textarea, input[type=text]{flex:1;background:transparent;border:none;color:#fff;font-size:14px;outline:none;resize:none;max-height:100px;font-family:inherit}
 .input-bottom-row{display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(255,255,255,0.06);padding-top:8px}
@@ -96,8 +100,8 @@ BODY += """<div id="ov" onclick="tgl()"></div>
 <!-- Rounded Floating Box Container -->
 <div class="floating-box-container" style="position:relative;">
   <div class="popup-menu" id="popupMenu">
-    <button class="popup-item" onclick="triggerFile('img')">📷 كاميرا / صورة</button>
-    <button class="popup-item" onclick="triggerFile('pdf')">📄 ملف PDF / نص</button>
+    <button class="popup-item" onclick="triggerFile('img')">📷 صورة</button>
+    <button class="popup-item" onclick="triggerFile('pdf')">📄 ملف PDF</button>
     <button class="popup-item" onclick="useBot('ترجم النص التالي بدقة واحترافية مع مراعاة السياق: ')">🌐 ترجمة</button>
     <button class="popup-item" onclick="useBot('اكتب لي مقالاً احترافياً متوافقاً مع SEO ومنسقاً بعناوين رئيسية وفرعية وجداول حول: ')">📝 مقال SEO</button>
   </div>
@@ -120,7 +124,7 @@ BODY += """<div id="ov" onclick="tgl()"></div>
   </div>
 </div>
 
-<input type="file" id="img" accept="image/*" hidden onchange="handleFileSelect('image')">
+<input type="file" id="img" accept="image/*" hidden onchange="handleImageSelect(event)">
 <input type="file" id="pdf" accept=".pdf,.txt" hidden onchange="handleFileSelect('pdf')">
 """
 
@@ -129,6 +133,8 @@ const ROOM={{cur_room}},chat=document.getElementById('chat');chat.scrollTop=9999
 let currentMode = 'fast'; // 'fast' or 'deep'
 let isWaiting = false;
 let abortController = null;
+let compressedImageBlob = null;
+let currentPdfFile = null;
 
 function tgl(){document.getElementById('sb').classList.toggle('open');document.getElementById('ov').classList.toggle('open')}
 function togglePopup(e){e.stopPropagation();document.getElementById('popupMenu').classList.toggle('show')}
@@ -136,20 +142,77 @@ document.addEventListener('click',()=>document.getElementById('popupMenu').class
 
 function triggerFile(id){document.getElementById(id).click();document.getElementById('popupMenu').classList.remove('show')}
 
+function handleImageSelect(event){
+  let file = event.target.files[0];
+  if(!file) return;
+  
+  let reader = new FileReader();
+  reader.onload = function(e){
+    let img = new Image();
+    img.onload = function(){
+      let canvas = document.createElement('canvas');
+      let maxW = 800;
+      let w = img.width;
+      let h = img.height;
+      if(w > maxW){
+        h = Math.round((h * maxW) / w);
+        w = maxW;
+      }
+      canvas.width = w;
+      canvas.height = h;
+      let ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      canvas.toBlob(function(blob){
+        compressedImageBlob = blob;
+        let url = URL.createObjectURL(blob);
+        updatePreview();
+      }, 'image/jpeg', 0.8);
+    }
+    img.src = e.target.result;
+  }
+  reader.readAsDataURL(file);
+}
+
 function handleFileSelect(type){
   let inp = document.getElementById(type);
   if(inp.files && inp.files[0]){
-    let file = inp.files[0];
-    let prev = document.getElementById('previewArea');
-    prev.style.display = 'flex';
-    prev.innerHTML = `<div class="preview-item"><span>📎 ${file.name}</span><span style="cursor:pointer;color:#ef4444" onclick="clearFile('${type}')">✕</span></div>`;
+    currentPdfFile = inp.files[0];
+    updatePreview();
   }
 }
 
-function clearFile(type){
-  document.getElementById(type).value = '';
-  document.getElementById('previewArea').style.display = 'none';
-  document.getElementById('previewArea').innerHTML = '';
+function updatePreview(){
+  let prev = document.getElementById('previewArea');
+  let html = '';
+  
+  if(compressedImageBlob){
+    let imgUrl = URL.createObjectURL(compressedImageBlob);
+    html += `<div class="preview-thumb-wrap"><img src="${imgUrl}" class="preview-thumb"><button class="del-btn" onclick="clearImage()">✕</button></div>`;
+  }
+  
+  if(currentPdfFile){
+    html += `<div class="preview-item"><span>📄 ${currentPdfFile.name}</span><span style="cursor:pointer;color:#ef4444" onclick="clearPdf()">✕</span></div>`;
+  }
+  
+  if(html){
+    prev.style.display = 'flex';
+    prev.innerHTML = html;
+  } else {
+    prev.style.display = 'none';
+    prev.innerHTML = '';
+  }
+}
+
+function clearImage(){
+  compressedImageBlob = null;
+  document.getElementById('img').value = '';
+  updatePreview();
+}
+
+function clearPdf(){
+  currentPdfFile = null;
+  document.getElementById('pdf').value = '';
+  updatePreview();
 }
 
 function toggleMode(){
@@ -188,7 +251,6 @@ function add(t,c){let d=document.createElement('div');d.className='msg '+c;d.tex
 
 async function send(){
   let inp = document.getElementById('inp'), txt = inp.value.trim();
-  let im = document.getElementById('img').files[0], pd = document.getElementById('pdf').files[0];
   
   if(isWaiting){
     if(abortController) abortController.abort();
@@ -196,12 +258,14 @@ async function send(){
     return;
   }
 
-  if(!txt && !im && !pd) return;
+  if(!txt && !compressedImageBlob && !currentPdfFile) return;
 
   inp.value = ''; inp.style.height = 'auto';
-  clearFile('img'); clearFile('pdf');
+  
+  let hasImg = compressedImageBlob;
+  let hasPdf = currentPdfFile;
 
-  add(txt || (im?'[صورة]':'[ملف PDF]'), 'user');
+  add(txt || (hasImg?'[صورة]':'[ملف PDF]'), 'user');
 
   // Animated status indicator
   let ld = document.createElement('div');
@@ -216,8 +280,11 @@ async function send(){
   fd.append('msg', txt || 'حلل المحتوى المرفق بالتفصيل');
   fd.append('room', ROOM);
   fd.append('mode', currentMode);
-  if(im) fd.append('image', im);
-  if(pd) fd.append('pdf', pd);
+  if(compressedImageBlob) fd.append('image', compressedImageBlob, 'image.jpg');
+  if(currentPdfFile) fd.append('pdf', currentPdfFile);
+
+  clearImage();
+  clearPdf();
 
   abortController = new AbortController();
 
