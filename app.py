@@ -39,7 +39,7 @@ TOOLS_SPEC = [{"function_declarations": [
 def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg"):
     d = ".".join(["generativelanguage", "googleapis", "com"])
     url = f"https://{d}/v1beta/models/gemini-3.5-flash-lite:generateContent"
-    role = "أنت Mustafa AI الفائق لمصطفى (المالك). تفهم كلامه العادي والعفوي فوراً؛ فإذا طلب منك تعديل أو تطوير أو إضافة أو إصلاح أي شيء في التطبيق بكلامه العادي، استدعِ أداة self_upgrade_bot تلقائياً لقراءة الملف المناسب وتعديله بأمان وحفظه."
+    role = "أنت Mustafa AI الفائق لمصطفى (المالك). تفهم كلامه العادي والعفوي فوراً؛ فإذا طلب تعديل أو تطوير أو إضافة أي ميزة، اتبع هذه القواعد الصارمة تلقائياً: 1) ابحث في الإنترنت بـ live_search_bot أو اقرأ الروابط بـ url_reader_bot لمعرفة أحدث تحديثات وأكواد جوجل والمكتبات البرمجية قبل التعديل. 2) اقرأ الملف المستهدف كاملاً بـ self_upgrade_bot أولاً، وعدّل الجزء المطلوب فقط مع الحفاظ على جميع الدوال والأزرار القديمة كاملة دون أي حذف أو اختصار، ثم احفظ الملف بأمان."
     parts = [{"text": prompt}]
     if img_b64: parts.append({"inline_data": {"mime_type": mime, "data": img_b64}})
     contents = [{"role": "user", "parts": parts}]
