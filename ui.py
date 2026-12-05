@@ -109,7 +109,7 @@ BODY += """<div id="ov" onclick="tgl()"></div>
   <div class="floating-box">
     <div class="preview-area" id="previewArea" style="display:none"></div>
     <div class="input-main-row">
-      <textarea id="inp" placeholder="اكتب رسالتك هنا..." rows="1" oninput="autoGrow(this)" onkeypress="if(event.key==='Enter' && !event.shiftKey){event.preventDefault();send()}"></textarea>
+      <textarea id="inp" placeholder="اكتب رسالتك هنا..." rows="1" oninput="autoGrow(this)"></textarea>
     </div>
     <div class="input-bottom-row">
       <div class="input-right-tools" style="position:relative;">
