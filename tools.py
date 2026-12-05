@@ -1,4 +1,4 @@
-import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg
+import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET
 from pypdf import PdfReader
 from PIL import Image, ImageDraw, ImageFont
 import arabic_reshaper
@@ -24,17 +24,38 @@ def read_url(u):
         return f"تعذر فتح الرابط: {e}"
 
 def web_search(q):
+    results = []
+    # 1. Google News RSS
+    try:
+        encoded_q = urllib.parse.quote(q)
+        rss_url = f"https://news.google.com/rss/search?q={encoded_q}&hl=ar&gl=YE&ceid=YE:ar"
+        r = requests.get(rss_url, headers=H, timeout=15)
+        if r.status_code == 200:
+            root = ET.fromstring(r.text)
+            for item in root.findall('.//item')[:6]:
+                title = item.find('title').text if item.find('title') is not None else ""
+                pub_date = item.find('pubDate').text if item.find('pubDate') is not None else ""
+                link = item.find('link').text if item.find('link') is not None else ""
+                results.append(f"العنوان: {title}\nالتاريخ: {pub_date}\nالرابط: {link}")
+    except Exception:
+        pass
+
+    # 2. DuckDuckGo Lite
     try:
         d = "lite." + "duckduckgo." + "com/lite/"
         r = requests.post(f"https://{d}", data={"q": q}, headers=H, timeout=15)
         sn = re.findall(r"result-snippet'>(.*?)</td>", r.text, re.S)
         lk = re.findall(r"result-link' href='(.*?)'", r.text)
-        out = [re.sub(r"<[^>]+>", "", s).strip() for s in sn[:4]]
-        if lk and lk[0].startswith("http"):
-            out.append("محتوى المصدر الأول:\n" + read_url(lk[0])[:1500])
-        return "\n".join(out) or "لم تتوفر نتائج بحث حية."
-    except Exception as e:
-        return str(e)
+        for i in range(min(6, len(sn))):
+            snippet = re.sub(r"<[^>]+>", "", sn[i]).strip()
+            link = lk[i] if i < len(lk) else ""
+            results.append(f"النتيجة: {snippet}\nالرابط: {link}")
+    except Exception:
+        pass
+
+    if results:
+        return "\n---\n".join(results[:6])
+    return "لم تتوفر نتائج بحث حية."
 
 def run_python(code):
     buf = io.StringIO()
@@ -51,7 +72,6 @@ def make_tts(text):
     fn = f"tts_{int(time.time())}.mp3"
     fp = os.path.join("static", "outputs", fn)
     
-    # تجربة أولاً توليد الصوت البشري عبر نموذج جوجل gemini-3.8-flash-tts باستخدام مفتاح GEMINI_API_KEY
     api_key = os.environ.get("GEMINI_API_KEY")
     success = False
     if api_key:
@@ -65,10 +85,8 @@ def make_tts(text):
             res = requests.post(url, json=payload, headers=headers, timeout=20)
             if res.status_code == 200:
                 data = res.json()
-                # استخراج الصوت البايتس أو الـ base64 بحسب هيكلة الاستجابة المتوقعة لنموذج الصوت
                 audio_content = None
                 try:
-                    # افتراضية شائعة لاستجابات واجهات Gemini الصوتية أو استخراج الـ audio bytes من candidates
                     candidate = data.get("candidates", [])[0]
                     part = candidate.get("content", {}).get("parts", [])[0]
                     if "inlineData" in part:
@@ -87,7 +105,6 @@ def make_tts(text):
         except Exception:
             pass
 
-    # إذا فشل أو لم يتوفر المفتاح، نستخدم gTTS أو edge-tts كاحتياطي
     if not success:
         try:
             from gtts import gTTS
@@ -145,7 +162,6 @@ def make_video(script, prompt):
     vpath = os.path.join("static", "outputs", vname)
     p = "image." + "pollinations." + "ai/prompt"
     
-    # استخدام دالة make_tts المحدثة أو edge-tts للصوت
     subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", aud], check=True)
     
     clips, temps = [], [aud]
@@ -154,7 +170,6 @@ def make_video(script, prompt):
         ip = os.path.join("static", "outputs", f"tmp_i_{ts}_{i}.jpg")
         cp = os.path.join("static", "outputs", f"tmp_c_{ts}_{i}.mp4")
         temps.extend([ip, cp])
-        # تعديل مقاس صور الفيديو إلى 512x896 لتوفير الذاكرة وتسريع المونتاج
         r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:45])}%20{urllib.parse.quote(ang)}?width=512&height=896&nologo=true&seed={ts+i*7}", headers=H, timeout=60)
         open(ip, "wb").write(r.content)
         vf = "scale=1024:1792,zoompan=z='min(zoom+0.0015,1.15)':d=75:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=512x896"
