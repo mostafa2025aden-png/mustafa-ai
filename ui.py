@@ -61,6 +61,8 @@ BODY += """<div id="ov" onclick="tgl()"></div>
   <label>📷<input type="file" id="img" accept="image/*" hidden onchange="hint('✅ تم اختيار الصورة')"></label>
   <label style="background:#7c3aed">📄<input type="file" id="pdf" accept=".pdf,.txt" hidden onchange="hint('✅ تم اختيار الملف')"></label>
   <button onclick="mic()" style="background:#059669">🎤</button>
+  <button onclick="setToolText('ترجم بدقة واحترامية إلى العربية (أو الإنجليزية إذا كان النص عربياً) مع التشكيل والشرح المختصر: ')" style="background:#0284c7;padding:8px 10px;font-size:12px">🌐 ترجمة</button>
+  <button onclick="setToolText('اكتب لي مقالاً حصرياً طويلاً متوافقاً مع محركات البحث SEO ومنسقاً بالعناوين والجداول حول: ')" style="background:#4f46e5;padding:8px 10px;font-size:12px">📝 مقال SEO</button>
   <input type="text" id="inp" placeholder="اطلب أي شيء من Mustafa AI..." onkeypress="if(event.key==='Enter')send()">
   <button onclick="send()">إرسال</button>
 </footer>"""
@@ -69,6 +71,7 @@ const ROOM={{cur_room}},chat=document.getElementById('chat');chat.scrollTop=9999
 function tgl(){document.getElementById('sb').classList.toggle('open');document.getElementById('ov').classList.toggle('open')}
 function hint(t){document.getElementById('inp').placeholder=t}
 function useBot(p){tgl();let i=document.getElementById('inp');i.value=p;i.focus()}
+function setToolText(t){let i=document.getElementById('inp');i.value=t;i.focus()}
 async function login(){let u=document.getElementById('em').value.trim(),p=document.getElementById('pw').value.trim();if(!p)return alert('أدخل كلمة المرور');let r=await fetch('/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({u:u||'mustafa',p:p})});let d=await r.json();if(d.ok)location.reload();else alert(d.msg||'خطأ')}
 async function redeem(){let c=document.getElementById('cd').value.trim();if(!c)return;let r=await fetch('/redeem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:c})});let d=await r.json();alert(d.msg);if(d.ok)location.reload()}
 async function newRoom(){let t=prompt('عنوان المحادثة الجديدة:');if(!t)return;let r=await fetch('/room',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t})});let d=await r.json();location.href='/?room='+d.id}
