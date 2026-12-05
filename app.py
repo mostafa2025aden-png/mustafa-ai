@@ -1,4 +1,4 @@
-import os, re, base64, random, string, request
+import os, re, base64, random, string, requests
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
 from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video
