@@ -2,7 +2,7 @@ S_OPEN = "<" + "script>"
 S_CLOSE = "<" + "/script>"
 BR = "<" + "br>"
 
-BODY = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mustafa AI Pro</title><link rel="manifest" href="/manifest.json">""" + S_OPEN.replace(">", ' src="https://jsdelivr.net">') + S_CLOSE + """<style>
+BODY = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mustafa AI Pro</title><link rel="manifest" href="/manifest.json">""" + S_OPEN.replace(">", ' src="https://cdn.jsdelivr.net/npm/marked/marked.min.js">') + S_CLOSE + """<style>
 *{box-sizing:border-box}body{background:#0b0f19;color:#e2e8f0;font-family:system-ui,sans-serif;margin:0;display:flex;flex-direction:column;height:100dvh}
 header{background:#111827;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1f2937}
 .badge{background:#2563eb;padding:4px 10px;border-radius:12px;font-size:12px;font-weight:bold}.owner{background:#059669}
