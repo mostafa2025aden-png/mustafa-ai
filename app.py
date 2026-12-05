@@ -37,8 +37,9 @@ TOOLS_SPEC = [{"function_declarations": [
     {"name": "self_upgrade_bot", "description": "Owner ONLY: Read or write any file in GitHub repo (app.py, ui.py, tools.py).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}}
 ]}]
 def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg"):
-    d = ".".join(["generativelanguage", "googleapis", "com"])
-    models_to_try = [
+        d = ".".join(["generativelanguage", "googleapis", "com"])
+    url = f"https://{d}/v1beta/models/gemini-3.5-flash-lite:generateContent"
+    
         f"https://{d}/v1beta/models/gemini-4-hydrogen:generateContent",
         f"https://{d}/v1beta/models/gemini-3.5-flash-lite:generateContent"
     ]
