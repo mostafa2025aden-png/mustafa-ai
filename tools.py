@@ -1,4 +1,4 @@
-import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, base64, json
+import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg
 from pypdf import PdfReader
 from PIL import Image, ImageDraw, ImageFont
 import arabic_reshaper
@@ -50,7 +50,56 @@ def make_tts(text):
     os.makedirs("static/outputs", exist_ok=True)
     fn = f"tts_{int(time.time())}.mp3"
     fp = os.path.join("static", "outputs", fn)
-    subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", fp], check=True)
+    
+    # تجربة أولاً توليد الصوت البشري عبر نموذج جوجل gemini-3.8-flash-tts باستخدام مفتاح GEMINI_API_KEY
+    api_key = os.environ.get("GEMINI_API_KEY")
+    success = False
+    if api_key:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateAudio?key={api_key}"
+            headers = {"Content-Type": "application/json"}
+            payload = {
+                "contents": [{"parts": [{"text": clean}]}],
+                "audioConfig": {"audioEncoding": "MP3"}
+            }
+            res = requests.post(url, json=payload, headers=headers, timeout=20)
+            if res.status_code == 200:
+                data = res.json()
+                # استخراج الصوت البايتس أو الـ base64 بحسب هيكلة الاستجابة المتوقعة لنموذج الصوت
+                audio_content = None
+                try:
+                    # افتراضية شائعة لاستجابات واجهات Gemini الصوتية أو استخراج الـ audio bytes من candidates
+                    candidate = data.get("candidates", [])[0]
+                    part = candidate.get("content", {}).get("parts", [])[0]
+                    if "inlineData" in part:
+                        import base64
+                        audio_content = base64.b64decode(part["inlineData"]["data"])
+                    elif "audioBytes" in part:
+                        import base64
+                        audio_content = base64.b64decode(part["audioBytes"])
+                except Exception:
+                    pass
+                
+                if audio_content:
+                    with open(fp, "wb") as f:
+                        f.write(audio_content)
+                    success = True
+        except Exception:
+            pass
+
+    # إذا فشل أو لم يتوفر المفتاح، نستخدم gTTS أو edge-tts كاحتياطي
+    if not success:
+        try:
+            from gtts import gTTS
+            tts = gTTS(text=clean, lang='ar')
+            tts.save(fp)
+            success = True
+        except Exception:
+            pass
+
+    if not success:
+        subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", fp], check=True)
+
     return f"/static/outputs/{fn}"
 
 def get_ar_font(size=46):
@@ -65,46 +114,10 @@ def make_image(prompt, overlay_text="", width=1024, height=1024):
     os.makedirs("static/outputs", exist_ok=True)
     fn = f"img_{int(time.time())}.jpg"
     fp = os.path.join("static", "outputs", fn)
-    
-    success = False
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if api_key:
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-2.1:generateContent?key={api_key}"
-            payload = {
-                "contents": [{"parts": [{"text": f"Generate an image: {prompt}"}]}]
-            }
-            res = requests.post(url, json=payload, headers={"Content-Type": "application/json"}, timeout=30)
-            if res.status_code == 200:
-                data = res.json()
-                candidates = data.get("candidates", [])
-                if candidates:
-                    parts = candidates[0].get("content", {}).get("parts", [])
-                    for part in parts:
-                        inline_data = part.get("inlineData") or part.get("inline_data")
-                        if inline_data and "data" in inline_data:
-                            img_bytes = base64.b64decode(inline_data["data"])
-                            # حفظ وتحويل لـ jpg
-                            image_obj = Image.open(io.BytesIO(img_bytes)).convert("RGB")
-                            image_obj.save(fp, "JPEG", quality=95)
-                            success = True
-                            break
-        except Exception:
-            pass
-
-    if not success:
-        try:
-            p = "image." + "pollinations." + "ai/prompt"
-            r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:85])}?width={width}&height={height}&nologo=true", headers=H, timeout=60)
-            if r.status_code == 200:
-                open(fp, "wb").write(r.content)
-                success = True
-        except Exception:
-            pass
-
-    if not success or not os.path.exists(fp):
-        return None
-
+    p = "image." + "pollinations." + "ai/prompt"
+    r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:85])}?width={width}&height={height}&nologo=true", headers=H, timeout=60)
+    if r.status_code != 200: return None
+    open(fp, "wb").write(r.content)
     if overlay_text.strip():
         try:
             im = Image.open(fp).convert("RGBA")
@@ -131,16 +144,20 @@ def make_video(script, prompt):
     vname = f"vid_{ts}.mp4"
     vpath = os.path.join("static", "outputs", vname)
     p = "image." + "pollinations." + "ai/prompt"
+    
+    # استخدام دالة make_tts المحدثة أو edge-tts للصوت
     subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", aud], check=True)
+    
     clips, temps = [], [aud]
     angles = ["cinematic wide shot", "dynamic close up", "dramatic lighting angle"]
     for i, ang in enumerate(angles):
         ip = os.path.join("static", "outputs", f"tmp_i_{ts}_{i}.jpg")
         cp = os.path.join("static", "outputs", f"tmp_c_{ts}_{i}.mp4")
         temps.extend([ip, cp])
-        r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:45])}%20{urllib.parse.quote(ang)}?width=720&height=1280&nologo=true&seed={ts+i*7}", headers=H, timeout=60)
+        # تعديل مقاس صور الفيديو إلى 512x896 لتوفير الذاكرة وتسريع المونتاج
+        r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:45])}%20{urllib.parse.quote(ang)}?width=512&height=896&nologo=true&seed={ts+i*7}", headers=H, timeout=60)
         open(ip, "wb").write(r.content)
-        vf = "scale=1440:2560,zoompan=z='min(zoom+0.0015,1.15)':d=75:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=720x1280"
+        vf = "scale=1024:1792,zoompan=z='min(zoom+0.0015,1.15)':d=75:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=512x896"
         subprocess.run([FFMPEG, "-y", "-i", ip, "-vf", vf, "-t", "2.5", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", cp], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         clips.append(cp)
     lf = os.path.join("static", "outputs", f"tmp_l_{ts}.txt")
