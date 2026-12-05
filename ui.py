@@ -12,15 +12,18 @@ header{background:#111827;padding:10px 14px;display:flex;justify-content:space-b
 .sb-in{width:100%;background:#0f172a;border:1px solid #334155;color:#fff;padding:8px;border-radius:8px;margin-top:6px;font-size:13px}
 .rm{display:flex;justify-content:space-between;align-items:center;background:#1e293b;color:#cbd5e1;padding:7px 10px;border-radius:8px;font-size:13px;text-decoration:none;margin-top:5px}.act{background:#2563eb;color:#fff}
 .bot-btn{width:100%;text-align:right;background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:8px;border-radius:8px;margin-top:5px;cursor:pointer;font-size:12px}
-#chat{flex:1;overflow-y:auto;padding:14px 14px 105px 14px;display:flex;flex-direction:column;gap:12px}
+#chat{flex:1;overflow-y:auto;padding:14px 14px 135px 14px;display:flex;flex-direction:column;gap:12px}
 .msg{max-width:90%;padding:12px 14px;border-radius:16px;line-height:1.7;word-wrap:break-word}
 .user{background:#2563eb;align-self:flex-start;white-space:pre-wrap}.ai{background:#161e2e;align-self:flex-end;border:1px solid #2d3748;width:90%}
 .ai h1,.ai h2,.ai h3{color:#38bdf8;margin:8px 0 4px 0}.ai table{width:100%;border-collapse:collapse;margin:8px 0;font-size:13px}.ai th,.ai td{border:1px solid #334155;padding:6px;text-align:right}.ai th{background:#1e293b}
 pre{background:#090d16;padding:10px;border-radius:10px;overflow-x:auto;direction:ltr;text-align:left;border:1px solid #334155;position:relative}
 img,video{max-width:100%;border-radius:12px;margin-top:8px}
-footer{position:fixed;bottom:0;left:0;right:0;background:#111827;padding:8px 10px;display:flex;gap:6px;align-items:center;border-top:1px solid #1f2937}
+footer{position:fixed;bottom:0;left:0;right:0;background:#111827;padding:8px 10px;display:flex;flex-direction:column;gap:6px;border-top:1px solid #1f2937}
+.footer-row-1{display:flex;gap:6px;justify-content:center;align-items:center}
+.footer-row-2{display:flex;gap:6px;align-items:center;width:100%}
 input[type=text]{flex:1;background:#1f2937;border:none;color:#fff;padding:10px 12px;border-radius:12px;outline:none;min-width:60px}
 button,label{background:#2563eb;color:#fff;border:none;padding:9px 11px;border-radius:10px;font-weight:bold;cursor:pointer;font-size:13px}
+.tool-btn{background:#1e293b;border:1px solid #334155;color:#e2e8f0;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:6px 12px;border-radius:8px;font-size:12px;cursor:pointer}
 </style></head><body>"""
 BODY += """<div id="ov" onclick="tgl()"></div>
 <aside id="sb">
@@ -58,20 +61,23 @@ BODY += """<div id="ov" onclick="tgl()"></div>
   {% for m in hist %}<div class="msg {{m[0]}}">{{m[1]}}{% if m[2]=='image' %}""" + BR + """<img src="{{m[3]}}">{% elif m[2]=='video' %}""" + BR + """<video controls src="{{m[3]}}"></video>{% endif %}</div>{% endfor %}
 </div>
 <footer>
-  <label>📷<input type="file" id="img" accept="image/*" hidden onchange="hint('✅ تم اختيار الصورة')"></label>
-  <label style="background:#7c3aed">📄<input type="file" id="pdf" accept=".pdf,.txt" hidden onchange="hint('✅ تم اختيار الملف')"></label>
-  <button onclick="mic()" style="background:#059669">🎤</button>
-  <button onclick="setToolText('ترجم بدقة واحترامية إلى العربية (أو الإنجليزية إذا كان النص عربياً) مع التشكيل والشرح المختصر: ')" style="background:#0284c7;padding:8px 10px;font-size:12px">🌐 ترجمة</button>
-  <button onclick="setToolText('اكتب لي مقالاً حصرياً طويلاً متوافقاً مع محركات البحث SEO ومنسقاً بالعناوين والجداول حول: ')" style="background:#4f46e5;padding:8px 10px;font-size:12px">📝 مقال SEO</button>
-  <input type="text" id="inp" placeholder="اطلب أي شيء من Mustafa AI..." onkeypress="if(event.key==='Enter')send()">
-  <button onclick="send()">إرسال</button>
+  <div class="footer-row-1">
+    <label class="tool-btn">📷 كاميرا<input type="file" id="img" accept="image/*" hidden onchange="hint('✅ تم اختيار الصورة')"></label>
+    <label class="tool-btn" style="border-color:#7c3aed;color:#c084fc">📄 ملف<input type="file" id="pdf" accept=".pdf,.txt" hidden onchange="hint('✅ تم اختيار الملف')"></label>
+    <button class="tool-btn" onclick="mic()" style="border-color:#059669;color:#34d399">🎤 مايك</button>
+    <button class="tool-btn" onclick="useBot('ترجم النص التالي بدقة واحترافية مع مراعاة السياق: ')" style="border-color:#d97706;color:#fbbf24">🌐 ترجمة</button>
+    <button class="tool-btn" onclick="useBot('اكتب لي مقالاً احترافياً متوافقاً مع SEO ومنسقاً بعناوين رئيسية وفرعية وجداول حول: ')" style="border-color:#2563eb;color:#60a5fa">📝 مقال SEO</button>
+  </div>
+  <div class="footer-row-2">
+    <input type="text" id="inp" placeholder="اطلب أي شيء من Mustafa AI..." onkeypress="if(event.key==='Enter')send()">
+    <button onclick="send()">إرسال</button>
+  </div>
 </footer>"""
 JS = """
 const ROOM={{cur_room}},chat=document.getElementById('chat');chat.scrollTop=999999;
 function tgl(){document.getElementById('sb').classList.toggle('open');document.getElementById('ov').classList.toggle('open')}
 function hint(t){document.getElementById('inp').placeholder=t}
-function useBot(p){tgl();let i=document.getElementById('inp');i.value=p;i.focus()}
-function setToolText(t){let i=document.getElementById('inp');i.value=t;i.focus()}
+function useBot(p){let i=document.getElementById('inp');i.value=p;i.focus()}
 async function login(){let u=document.getElementById('em').value.trim(),p=document.getElementById('pw').value.trim();if(!p)return alert('أدخل كلمة المرور');let r=await fetch('/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({u:u||'mustafa',p:p})});let d=await r.json();if(d.ok)location.reload();else alert(d.msg||'خطأ')}
 async function redeem(){let c=document.getElementById('cd').value.trim();if(!c)return;let r=await fetch('/redeem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:c})});let d=await r.json();alert(d.msg);if(d.ok)location.reload()}
 async function newRoom(){let t=prompt('عنوان المحادثة الجديدة:');if(!t)return;let r=await fetch('/room',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t})});let d=await r.json();location.href='/?room='+d.id}
