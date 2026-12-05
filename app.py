@@ -13,6 +13,11 @@ REPO_NAME = "mostafa2025aden-png/mustafa-ai"
 
 def github_self_edit(filename, new_content, commit_msg="AI Self-Upgrade"):
     if not GITHUB_TOKEN: return "مفتاح GITHUB_TOKEN غير مضاف."
+    if filename.endswith(".py"):
+        try:
+            compile(new_content, filename, 'exec')
+        except Exception as e:
+            return f"❌ خطأ برمجي في الكود (SyntaxError): {str(e)}. لم يتم رفع التعديل لتجنب تعطل التطبيق."
     host = ".".join(["api", "github", "com"])
     u = f"https://{host}/repos/{REPO_NAME}/contents/{filename}"
     h = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
@@ -34,7 +39,7 @@ TOOLS_SPEC = [{"function_declarations": [
 def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg"):
     d = ".".join(["generativelanguage", "googleapis", "com"])
     url = f"https://{d}/v1beta/models/gemini-3.5-flash-lite:generateContent"
-    role = "أنت Mustafa AI. لديك أدوات برمجية حقيقية (Tools). عندما يطلب المستخدم صورة أو فيديو أو بحثاً أو تطوير ملف، استدعِ الأداة البرمجية المناسبة فوراً ولا تكتب JSON أبداً."
+    role = "أنت Mustafa AI الفائق لمصطفى (المالك). تفهم كلامه العادي والعفوي فوراً؛ فإذا طلب منك تعديل أو تطوير أو إضافة أو إصلاح أي شيء في التطبيق بكلامه العادي، استدعِ أداة self_upgrade_bot تلقائياً لقراءة الملف المناسب وتعديله بأمان وحفظه."
     parts = [{"text": prompt}]
     if img_b64: parts.append({"inline_data": {"mime_type": mime, "data": img_b64}})
     contents = [{"role": "user", "parts": parts}]
@@ -176,7 +181,7 @@ def chat():
     u = session.get("user", "زائر"); ow = session.get("is_owner", False); db = get_db()
     is_vid = ("فيديو" in msg and any(w in msg for w in ["صمم", "اصنع", "اعمل", "سوي", "video"]))
     if not ow and is_vid:
-        row = db.execute("SELECT points FROM users WHERE username=?", (u,)).fetchone()
+        row = db.execute("Points FROM users WHERE username=?", (u,)).fetchone()
         pts = row[0] if row else 0
         if pts <= 0:
             db.close()
