@@ -32,8 +32,8 @@ TOOLS_SPEC = [{"function_declarations": [
     {"name": "self_upgrade_bot", "description": "Owner ONLY: Read or write any file in GitHub repo (app.py, ui.py, tools.py).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}}
 ]}]
 def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg"):
-        url = f"https://{d}/v1beta/models/gemini-3.5-flash-lite:generateContent"
-    url = f"https://{d}/v1beta/models/gemini-2.5-flash:generateContent"
+    d = ".".join(["generativelanguage", "googleapis", "com"])
+    url = f"https://{d}/v1beta/models/gemini-3.5-flash-lite:generateContent"
     role = "أنت Mustafa AI. لديك أدوات برمجية حقيقية (Tools). عندما يطلب المستخدم صورة أو فيديو أو بحثاً أو تطوير ملف، استدعِ الأداة البرمجية المناسبة فوراً ولا تكتب JSON أبداً."
     parts = [{"text": prompt}]
     if img_b64: parts.append({"inline_data": {"mime_type": mime, "data": img_b64}})
