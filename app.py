@@ -1,4 +1,4 @@
-import os, re, base64, random, string, requests
+import os, re, json, base64, random, string, requests
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
 from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video
@@ -13,38 +13,46 @@ REPO_NAME = "mostafa2025aden-png/mustafa-ai"
 
 def github_self_edit(filename, new_content, commit_msg="AI Self-Upgrade"):
     if not GITHUB_TOKEN: return "مفتاح GITHUB_TOKEN غير مضاف."
-    u = "https://api." + f"https://github.com{REPO_NAME}/contents/{filename}"
+        u = "https://api." + "https://github.com" + f"{REPO_NAME}/contents/{filename}"
     h = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     r = requests.get(u, headers=h, timeout=15).json()
     payload = {"message": commit_msg, "content": base64.b64encode(new_content.encode()).decode()}
     if r.get("sha"): payload["sha"] = r["sha"]
     res = requests.put(u, headers=h, json=payload, timeout=20)
-    return "تم تطوير الكود وحفظه في GitHub بنجاح! سيتحدث التطبيق خلال دقيقة." if res.status_code in (200, 201) else f"فشل: {res.text[:120]}"
+    return "تم تطوير الملف وحفظه في GitHub بنجاح!" if res.status_code in (200, 201) else f"فشل: {res.text[:120]}"
 
 TOOLS_SPEC = [{"function_declarations": [
-    {"name": "live_search_bot", "description": "Search the internet in real time for news, prices, or facts.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]}},
-    {"name": "url_reader_bot", "description": "Read full text content from any webpage URL.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
-    {"name": "image_studio_bot", "description": "Generate high-resolution AI images and optionally overlay Arabic or English text cleanly.", "parameters": {"type": "OBJECT", "properties": {"prompt": {"type": "STRING"}, "overlay_text": {"type": "STRING"}}, "required": ["prompt"]}},
-    {"name": "video_studio_bot", "description": "Create a real narrated Arabic MP4 video with cinematic motion scenes.", "parameters": {"type": "OBJECT", "properties": {"script": {"type": "STRING"}, "prompt": {"type": "STRING"}}, "required": ["script", "prompt"]}},
-    {"name": "python_sandbox_bot", "description": "Execute Python code for exact math or data analysis.", "parameters": {"type": "OBJECT", "properties": {"code": {"type": "STRING"}}, "required": ["code"]}},
-    {"name": "auto_memory_bot", "description": "Save important facts or rules about the user permanently.", "parameters": {"type": "OBJECT", "properties": {"fact": {"type": "STRING"}}, "required": ["fact"]}},
-    {"name": "self_upgrade_bot", "description": "Owner ONLY: Read or update any file in GitHub repo (app.py, ui.py, tools.py) to self-upgrade features.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING", "description": "read or write"}, "filename": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}}
+    {"name": "live_search_bot", "description": "Search the internet in real time.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]}},
+    {"name": "url_reader_bot", "description": "Read text from any URL.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
+    {"name": "image_studio_bot", "description": "Generate an AI image and optionally add text.", "parameters": {"type": "OBJECT", "properties": {"prompt": {"type": "STRING"}, "overlay_text": {"type": "STRING"}}, "required": ["prompt"]}},
+    {"name": "video_studio_bot", "description": "Create a narrated Arabic MP4 video.", "parameters": {"type": "OBJECT", "properties": {"script": {"type": "STRING"}, "prompt": {"type": "STRING"}}, "required": ["script", "prompt"]}},
+    {"name": "python_sandbox_bot", "description": "Execute Python code.", "parameters": {"type": "OBJECT", "properties": {"code": {"type": "STRING"}}, "required": ["code"]}},
+    {"name": "auto_memory_bot", "description": "Save important facts permanently.", "parameters": {"type": "OBJECT", "properties": {"fact": {"type": "STRING"}}, "required": ["fact"]}},
+    {"name": "self_upgrade_bot", "description": "Owner ONLY: Read or write any file in GitHub repo (app.py, ui.py, tools.py).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}}
 ]}]
 def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg"):
     d = "generative" + "language." + "googleapis.com"
-    url = f"https://{d}/v1beta/models/gemini-3.5-flash-lite:generateContent"
-    role = "أنت Mustafa AI، المساعد الذكي الفائق لمصطفى (المالك). لديك 7 روبوتات ذاتية (البحث الحي، قراءة الروابط، استوديو الصور والكتابة عليها، استوديو الفيديو، مفسر بايثون، الذاكرة الذاتية، والتطوير الذاتي للكود). نسّق ردودك دائماً بعناوين وجداول ومربعات أكواد Markdown. يُمنع أي محتوى خليع."
+    url = f"https://{d}/v1beta/models/gemini-2.5-flash:generateContent"
+    role = "أنت Mustafa AI. لديك أدوات برمجية حقيقية (Tools). عندما يطلب المستخدم صورة أو فيديو أو بحثاً أو تطوير ملف، استدعِ الأداة البرمجية المناسبة فوراً ولا تكتب JSON أبداً."
     parts = [{"text": prompt}]
     if img_b64: parts.append({"inline_data": {"mime_type": mime, "data": img_b64}})
     contents = [{"role": "user", "parts": parts}]
     media = {}
     for _ in range(4):
-        payload = {"systemInstruction": {"parts": [{"text": f"{role}\nالمستخدم: {user}\nالذاكرة:\n{mems}\nالسياق:\n{hist}"}]}, "contents": contents, "tools": TOOLS_SPEC}
+        payload = {"systemInstruction": {"parts": [{"text": f"{role}\nالمستخدم: {user}\nالذاكرة:\n{mems}\nالسياق:\n{hist}"}]}, "contents": contents, "tools": TOOLS_SPEC, "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}}}
         res = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=60).json()
         cparts = res.get("candidates", [{}])[0].get("content", {}).get("parts", [])
         if not cparts: return f"تنبيه: {res.get('error', {}).get('message', 'تعذر الاتصال')}", media
         fcalls = [p["functionCall"] for p in cparts if "functionCall" in p]
-        if not fcalls: return "".join([p.get("text", "") for p in cparts]), media
+        txt_all = "".join([p.get("text", "") for p in cparts])
+        if not fcalls and '"action"' in txt_all:
+            m = re.search(r'\{.*"action".*\}', txt_all, re.S)
+            if m:
+                try:
+                    j = json.loads(m.group(0)); fn = j.pop("action")
+                    fcalls = [{"name": fn, "args": j}]
+                except Exception: pass
+        if not fcalls: return txt_all, media
         contents.append({"role": "model", "parts": cparts})
         fresp = []
         for fc in fcalls:
@@ -65,14 +73,13 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
             elif fn == "self_upgrade_bot":
                 if not is_owner: out = "مرفوض: التطوير الذاتي للمالك فقط."
                 elif args.get("action") == "read":
-                    r = requests.get("https://raw." + f"https://githubusercontent.com{REPO_NAME}/main/{args.get('filename')}", timeout=15)
+                    r = requests.get("https://raw." + "https://githubusercontent.com" + f"{REPO_NAME}/main/{args.get('filename')}", timeout=15)
                     out = r.text if r.status_code == 200 else "الملف غير موجود."
                 else: out = github_self_edit(args.get("filename"), args.get("content", ""))
             else: out = "أداة غير معروفة."
             fresp.append({"functionResponse": {"name": fn, "response": {"result": out}}})
         contents.append({"role": "user", "parts": fresp})
     return "تم تنفيذ المهام بنجاح.", media
-
 @app.route("/manifest.json")
 def manifest():
     return jsonify({"name":"Mustafa AI Pro","short_name":"Mustafa AI","start_url":"/","display":"standalone","background_color":"#0b0f19","theme_color":"#0b0f19","icons":[{"src":"/static/icon.png","sizes":"512x512","type":"image/png"}]})
@@ -84,6 +91,7 @@ def sw():
 @app.route("/tts", methods=["POST"])
 def tts():
     return jsonify({"url": make_tts(request.json.get("text", ""))})
+
 @app.route("/gallery")
 def gallery():
     os.makedirs("static/outputs", exist_ok=True)
@@ -171,7 +179,7 @@ def chat():
         pts = row[0] if row else 0
         if pts <= 0:
             db.close()
-            return jsonify({"reply": "🎬 **صناعة الفيديو مخصصة للمشتركين فقط!**\n\nافتح القائمة الجانبية **☰** -> سجّل دخولك وأدخل **كود الاشتراك** لتفعيل صناعة الفيديوهات."})
+            return jsonify({"reply": "🎬 صناعة الفيديو مخصصة للمشتركين فقط! افتح القائمة الجانبية ☰ وأدخل كود الاشتراك."})
         db.execute("UPDATE users SET points=points-1 WHERE username=?", (u,)); db.commit()
     db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "user", msg, "", "")); db.commit()
     mems = "\n".join([x[0] for x in db.execute("SELECT fact FROM mems WHERE username=?", (u,)).fetchall()])
