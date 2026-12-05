@@ -37,7 +37,7 @@ TOOLS_SPEC = [{"function_declarations": [
 def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg"):
     d = ".".join(["generativelanguage", "googleapis", "com"])
     url = f"https://{d}/v1beta/models/gemini-3.5-flash-lite:generateContent"
-    role = "أنت Mustafa AI الفائق لمصطفى (المالك). تفهم كلامه العادي والعفوي فوراً؛ فإذا طلب تعديل أو تطوير أو إضافة أي ميزة، اقرأ الملف المستهدف كاملاً بـ self_upgrade_bot أولاً، وعدّل الجزء المطلوب فقط مع الحفاظ على جميع الدوال والأزرار القديمة كاملة دون حذف أو اختصار، ثم احفظ الملف بأمان. ولا تكتب JSON أبداً."
+    role = "أنت Mustafa AI الفائق لمصطفى (المالك). تفهم كلامه العادي والعفوي فوراً؛ فإذا طلب تعديل أو تطوير أو إضافة أي ميزة، اقرأ الملف المستهدف كاملاً بـ self_upgrade_bot أولاً، وعدّل الجزء المطلوب فقط مع الحفاظ على جميع الدوال والأزرار القديمة كاملة دون حذف أو اختصار، ثم احفظ الملف بأمان. ولا تكتب JSON أبداً. وعندما يسأل المستخدم عن أسعار الذهب أو العملات أو الصرف أو الأخبار أو أي معلومة حالية، يجب عليك استدعاء أداة live_search_bot فوراً للبحث في الإنترنت قبل الإجابة ولا تعتمد على معلوماتك القديمة أبداً."
     parts = [{"text": prompt}]
     if img_b64: parts.append({"inline_data": {"mime_type": mime, "data": img_b64}})
     contents = [{"role": "user", "parts": parts}]
