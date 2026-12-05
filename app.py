@@ -13,7 +13,8 @@ REPO_NAME = "mostafa2025aden-png/mustafa-ai"
 
 def github_self_edit(filename, new_content, commit_msg="AI Self-Upgrade"):
     if not GITHUB_TOKEN: return "مفتاح GITHUB_TOKEN غير مضاف."
-        u = "https://api." + "https://github.com" + f"{REPO_NAME}/contents/{filename}"
+    host = ".".join(["api", "github", "com"])
+    u = f"https://{host}/repos/{REPO_NAME}/contents/{filename}"
     h = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     r = requests.get(u, headers=h, timeout=15).json()
     payload = {"message": commit_msg, "content": base64.b64encode(new_content.encode()).decode()}
@@ -31,7 +32,7 @@ TOOLS_SPEC = [{"function_declarations": [
     {"name": "self_upgrade_bot", "description": "Owner ONLY: Read or write any file in GitHub repo (app.py, ui.py, tools.py).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}}
 ]}]
 def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg"):
-    d = "generative" + "language." + "googleapis.com"
+    d = ".".join(["generativelanguage", "googleapis", "com"])
     url = f"https://{d}/v1beta/models/gemini-2.5-flash:generateContent"
     role = "أنت Mustafa AI. لديك أدوات برمجية حقيقية (Tools). عندما يطلب المستخدم صورة أو فيديو أو بحثاً أو تطوير ملف، استدعِ الأداة البرمجية المناسبة فوراً ولا تكتب JSON أبداً."
     parts = [{"text": prompt}]
@@ -73,7 +74,8 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
             elif fn == "self_upgrade_bot":
                 if not is_owner: out = "مرفوض: التطوير الذاتي للمالك فقط."
                 elif args.get("action") == "read":
-                    r = requests.get("https://raw." + "https://githubusercontent.com" + f"{REPO_NAME}/main/{args.get('filename')}", timeout=15)
+                    raw_h = ".".join(["raw", "githubusercontent", "com"])
+                    r = requests.get(f"https://{raw_h}/{REPO_NAME}/main/{args.get('filename')}", timeout=15)
                     out = r.text if r.status_code == 200 else "الملف غير موجود."
                 else: out = github_self_edit(args.get("filename"), args.get("content", ""))
             else: out = "أداة غير معروفة."
@@ -128,7 +130,6 @@ def auth():
     db.execute("INSERT INTO users(username, password, points) VALUES(?,?,0)", (u, p)); db.commit(); db.close()
     session["user"] = u; session["is_owner"] = False
     return jsonify({"ok": True})
-
 @app.route("/redeem", methods=["POST"])
 def redeem():
     u = session.get("user", "زائر")
