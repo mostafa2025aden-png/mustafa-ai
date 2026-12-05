@@ -1,4 +1,4 @@
-import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg
+import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, base64, json
 from pypdf import PdfReader
 from PIL import Image, ImageDraw, ImageFont
 import arabic_reshaper
@@ -65,10 +65,46 @@ def make_image(prompt, overlay_text="", width=1024, height=1024):
     os.makedirs("static/outputs", exist_ok=True)
     fn = f"img_{int(time.time())}.jpg"
     fp = os.path.join("static", "outputs", fn)
-    p = "image." + "pollinations." + "ai/prompt"
-    r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:85])}?width={width}&height={height}&nologo=true", headers=H, timeout=60)
-    if r.status_code != 200: return None
-    open(fp, "wb").write(r.content)
+    
+    success = False
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if api_key:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-2.1:generateContent?key={api_key}"
+            payload = {
+                "contents": [{"parts": [{"text": f"Generate an image: {prompt}"}]}]
+            }
+            res = requests.post(url, json=payload, headers={"Content-Type": "application/json"}, timeout=30)
+            if res.status_code == 200:
+                data = res.json()
+                candidates = data.get("candidates", [])
+                if candidates:
+                    parts = candidates[0].get("content", {}).get("parts", [])
+                    for part in parts:
+                        inline_data = part.get("inlineData") or part.get("inline_data")
+                        if inline_data and "data" in inline_data:
+                            img_bytes = base64.b64decode(inline_data["data"])
+                            # حفظ وتحويل لـ jpg
+                            image_obj = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+                            image_obj.save(fp, "JPEG", quality=95)
+                            success = True
+                            break
+        except Exception:
+            pass
+
+    if not success:
+        try:
+            p = "image." + "pollinations." + "ai/prompt"
+            r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:85])}?width={width}&height={height}&nologo=true", headers=H, timeout=60)
+            if r.status_code == 200:
+                open(fp, "wb").write(r.content)
+                success = True
+        except Exception:
+            pass
+
+    if not success or not os.path.exists(fp):
+        return None
+
     if overlay_text.strip():
         try:
             im = Image.open(fp).convert("RGBA")
