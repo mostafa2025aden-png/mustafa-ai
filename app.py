@@ -14,10 +14,8 @@ REPO_NAME = "mostafa2025aden-png/mustafa-ai"
 def github_self_edit(filename, new_content, commit_msg="AI Self-Upgrade"):
     if not GITHUB_TOKEN: return "مفتاح GITHUB_TOKEN غير مضاف."
     if filename.endswith(".py"):
-        try:
-            compile(new_content, filename, 'exec')
-        except Exception as e:
-            return f"❌ خطأ برمجي في الكود (SyntaxError): {str(e)}. لم يتم رفع التعديل لتجنب تعطل التطبيق."
+        try: compile(new_content, filename, "exec")
+        except Exception as e: return f"تم رفض الحفظ لحماية التطبيق من التعطل بسبب خطأ برمجي: {e}. أصلحه وأعد المحاولة."
     host = ".".join(["api", "github", "com"])
     u = f"https://{host}/repos/{REPO_NAME}/contents/{filename}"
     h = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
@@ -37,24 +35,16 @@ TOOLS_SPEC = [{"function_declarations": [
     {"name": "self_upgrade_bot", "description": "Owner ONLY: Read or write any file in GitHub repo (app.py, ui.py, tools.py).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}}
 ]}]
 def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg"):
-        d = ".".join(["generativelanguage", "googleapis", "com"])
+    d = ".".join(["generativelanguage", "googleapis", "com"])
     url = f"https://{d}/v1beta/models/gemini-3.5-flash-lite:generateContent"
-    
-        f"https://{d}/v1beta/models/gemini-4-hydrogen:generateContent",
-        f"https://{d}/v1beta/models/gemini-3.5-flash-lite:generateContent"
-    ]
-    url = models_to_try[0]
-    role = "أنت Mustafa AI الفائق لمصطفى (المالك). تفهم كلامه العادي والعفوي فوراً؛ فإذا طلب تعديل أو تطوير أو إضافة أي ميزة، اتبع هذه القواعد الصارمة تلقائياً: 1) ابحث في الإنترنت بـ live_search_bot أو اقرأ الرابط بـ url_reader_bot لمعرفة أحدث تحديثات وأكواد جوجل والمكتبات البرمجية قبل التعديل. 2) اقرأ الملف المستهدف كاملاً بـ self_upgrade_bot أولاً، وعدّل الجزء المطلوب فقط مع الحفاظ على جميع الدوال والأزرار القديمة كاملة دون أي حذف أو اختصار، ثم احفظ الملف بأمان."
+    role = "أنت Mustafa AI الفائق لمصطفى (المالك). تفهم كلامه العادي والعفوي فوراً؛ فإذا طلب تعديل أو تطوير أو إضافة أي ميزة، اقرأ الملف المستهدف كاملاً بـ self_upgrade_bot أولاً، وعدّل الجزء المطلوب فقط مع الحفاظ على جميع الدوال والأزرار القديمة كاملة دون حذف أو اختصار، ثم احفظ الملف بأمان. ولا تكتب JSON أبداً."
     parts = [{"text": prompt}]
     if img_b64: parts.append({"inline_data": {"mime_type": mime, "data": img_b64}})
     contents = [{"role": "user", "parts": parts}]
     media = {}
     for _ in range(4):
         payload = {"systemInstruction": {"parts": [{"text": f"{role}\nالمستخدم: {user}\nالذاكرة:\n{mems}\nالسياق:\n{hist}"}]}, "contents": contents, "tools": TOOLS_SPEC, "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}}}
-        res = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=60).json()
-        if "error" in res and url == models_to_try[0]:
-            url = models_to_try[1]
-            res = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=60).json()
+        res = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=45).json()
         cparts = res.get("candidates", [{}])[0].get("content", {}).get("parts", [])
         if not cparts: return f"تنبيه: {res.get('error', {}).get('message', 'تعذر الاتصال')}", media
         fcalls = [p["functionCall"] for p in cparts if "functionCall" in p]
@@ -189,7 +179,7 @@ def chat():
     u = session.get("user", "زائر"); ow = session.get("is_owner", False); db = get_db()
     is_vid = ("فيديو" in msg and any(w in msg for w in ["صمم", "اصنع", "اعمل", "سوي", "video"]))
     if not ow and is_vid:
-        row = db.execute("Points FROM users WHERE username=?", (u,)).fetchone()
+        row = db.execute("SELECT points FROM users WHERE username=?", (u,)).fetchone()
         pts = row[0] if row else 0
         if pts <= 0:
             db.close()
