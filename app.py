@@ -31,9 +31,14 @@ BASE_TOOLS = [
     {"name": "image_studio_bot", "description": "Generate an AI image and optionally add text.", "parameters": {"type": "OBJECT", "properties": {"prompt": {"type": "STRING"}, "overlay_text": {"type": "STRING"}}, "required": ["prompt"]}},
     {"name": "video_studio_bot", "description": "Create a narrated Arabic MP4 video.", "parameters": {"type": "OBJECT", "properties": {"script": {"type": "STRING"}, "prompt": {"type": "STRING"}}, "required": ["script", "prompt"]}},
     {"name": "python_sandbox_bot", "description": "Execute Python code.", "parameters": {"type": "OBJECT", "properties": {"code": {"type": "STRING"}}, "required": ["code"]}},
-    {"name": "auto_memory_bot", "description": "Save important facts permanently.", "parameters": {"type": "OBJECT", "properties": {"fact": {"type": "STRING"}}, "required": ["fact"]}},
-    {"name": "blogger_manager_bot", "description": "Manage Google Blogger posts (action: post, list, update).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "title": {"type": "STRING"}, "content": {"type": "STRING"}, "labels": {"type": "STRING"}, "post_id": {"type": "STRING"}}, "required": ["action"]}}
+    {"name": "auto_memory_bot", "description": "Save important facts permanently.", "parameters": {"type": "OBJECT", "properties": {"fact": {"type": "STRING"}}, "required": ["fact"]}}
 ]
+
+BLOGGER_TOOL = {
+    "name": "blogger_manager_bot",
+    "description": "Manage Google Blogger posts (action: post, list, update).",
+    "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "title": {"type": "STRING"}, "content": {"type": "STRING"}, "labels": {"type": "STRING"}, "post_id": {"type": "STRING"}}, "required": ["action"]}
+}
 
 UPGRADE_TOOL = {
     "name": "self_upgrade_bot",
@@ -47,6 +52,7 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
     
     tools_list = list(BASE_TOOLS)
     if is_owner:
+        tools_list.append(BLOGGER_TOOL)
         tools_list.append(UPGRADE_TOOL)
     TOOLS_SPEC = [{"function_declarations": tools_list}]
 
@@ -94,7 +100,10 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
                 db = get_db(); db.execute("INSERT INTO mems(username, fact) VALUES(?,?)", (user, args.get("fact", ""))); db.commit(); db.close()
                 out = "تم الحفظ في الذاكرة الدائمة."
             elif fn == "blogger_manager_bot":
-                out = blogger_manager(args.get("action", ""), args.get("title", ""), args.get("content", ""), args.get("labels", ""), args.get("post_id", ""))
+                if not is_owner:
+                    out = "مرفوض: إدارة المدونة مخصصة للمالك فقط."
+                else:
+                    out = blogger_manager(args.get("action", ""), args.get("title", ""), args.get("content", ""), args.get("labels", ""), args.get("post_id", ""))
             elif fn == "self_upgrade_bot":
                 if not is_owner: out = "مرفوض: التطوير الذاتي للمالك فقط."
                 elif args.get("action") == "read":
