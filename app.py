@@ -1,7 +1,7 @@
 import os, re, json, base64, random, string, requests
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
-from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager
+from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector
 from ui import HTML_UI
 
 app = Flask(__name__)
@@ -40,6 +40,12 @@ BLOGGER_TOOL = {
     "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "title": {"type": "STRING"}, "content": {"type": "STRING"}, "labels": {"type": "STRING"}, "post_id": {"type": "STRING"}}, "required": ["action"]}
 }
 
+GSC_TOOL = {
+    "name": "gsc_inspector",
+    "description": "Inspect URL indexing status in Google Search Console.",
+    "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}
+}
+
 UPGRADE_TOOL = {
     "name": "self_upgrade_bot",
     "description": "Owner ONLY: Read or write any file in GitHub repo (app.py, ui.py, tools.py).",
@@ -53,6 +59,7 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
     tools_list = list(BASE_TOOLS)
     if is_owner:
         tools_list.append(BLOGGER_TOOL)
+        tools_list.append(GSC_TOOL)
         tools_list.append(UPGRADE_TOOL)
     TOOLS_SPEC = [{"function_declarations": tools_list}]
 
@@ -104,6 +111,11 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
                     out = "مرفوض: إدارة المدونة مخصصة للمالك فقط."
                 else:
                     out = blogger_manager(args.get("action", ""), args.get("title", ""), args.get("content", ""), args.get("labels", ""), args.get("post_id", ""))
+            elif fn == "gsc_inspector":
+                if not is_owner:
+                    out = "مرفوض: فحص GSC مخصص للمالك فقط."
+                else:
+                    out = gsc_inspector(args.get("url", ""))
             elif fn == "self_upgrade_bot":
                 if not is_owner: out = "مرفوض: التطوير الذاتي للمالك فقط."
                 elif args.get("action") == "read":
@@ -188,6 +200,51 @@ def room():
     db.execute("DELETE FROM rooms WHERE id=? AND username=?", (request.args.get("id"), u))
     db.execute("DELETE FROM msgs WHERE room_id=?", (request.args.get("id"),)); db.commit(); db.close()
     return jsonify({"ok": True})
+
+@app.route("/auto_post", methods=["GET", "POST"])
+def auto_post():
+    # مهمة خلفية تلقائية كل 6 ساعات تبحث في التقنية، تنشر مقالاً وتفحص مقالاً قديماً
+    try:
+        # 1. جلب مقالات المدونة الحالية لعدم التكرار
+        posts_res = blogger_manager("list")
+        
+        # 2. بحث عن أحدث أخبار وحلول التقنية
+        news = web_search("أحدث أخبار وحلول التقنية الذكاء الاصطناعي البرمجة 2026")
+        
+        # 3. صياغة المقال التقني الحصري الطويل بـ HTML احترافي وتضمين FAQ Schema وجداول وروابط داخلية
+        prompt_article = f"اكتب مقالاً تقنياً احتصرياً وطويلاً جداً باللغة العربية بناءً على هذه الأخبار:\n{news}\n\nمقالات المدونة السابقة لتجنب التكرار:\n{posts_res}\n\nالمقال يجب أن يحتوي على:\n- عناوين رئيسية H2 وفرعية H3\n- جدول مقارنة احترافي\n- روابط داخلية لمقالات المدونة السابقة (إن وجدت)\n- قسم أسئلة شائعة FAQ Schema بصيغة JSON-LD\nأرجو إرجاع الكود HTML كاملاً وجاهزاً للنشر."
+        
+        # توليد المقال عبر الوكيل
+        article_html, _ = run_agent(prompt_article, True, "مصطفى", "", "مهمة أوتوماتيكية لتوليد ونشر مقال تقني")
+        
+        # استخراج عنوان المقال أو افتراض عنوان جذاب
+        title_match = re.search(r'<h1>(.*?)</h1>', article_html)
+        title = title_match.group(1) if title_match else "أحدث ابتكارات التقنية وحلول الذكاء الاصطناعي لعام 2026"
+        
+        # تصميم صورة تقنية للمقال
+        img_url = make_image("Futuristic technology artificial intelligence innovation 2026")
+        if img_url:
+            article_html = f"<div style='text-align:center;margin-bottom:20px;'><img src='{img_url}' alt='{title}' style='max-width:100%;border-radius:12px;'/></div>" + article_html
+
+        # النشر التلقائي في المدونة
+        post_res = blogger_manager("post", title=title, content=article_html, labels="تقنية,ذكاء اصطناعي,2026")
+        
+        # فحص مقال قديم عبر gsc_inspector وتحديثه إذا لزم
+        # سنحاول جلب آخر مقال ونفحصه
+        gsc_result = "لم يتم العثور على روابط للفحص."
+        try:
+            # استخراج روابط من المدونة أو استخدام رابط افتراضي
+            posts_json = json.loads(posts_res) if isinstance(posts_res, str) and posts_res.startswith("[") else []
+            if posts_json and len(posts_json) > 0:
+                old_url = posts_json[-1].get("url")
+                if old_url:
+                    gsc_result = gsc_inspector(old_url)
+        except Exception:
+            pass
+
+        return jsonify({"ok": True, "title": title, "post_result": post_res, "gsc_inspection": gsc_result})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 @app.route("/")
 def index():
