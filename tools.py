@@ -181,16 +181,12 @@ def make_video(script, prompt):
         if os.path.exists(f): os.remove(f)
     return f"/static/outputs/{vname}"
 
-def blogger_manager(action, title="", content="", labels="", post_id=""):
-    blog_id = (os.environ.get("BLOG_ID") or "").strip()
+def _get_blogger_token():
     client_id = (os.environ.get("BLOGGER_CLIENT_ID") or "").strip()
     client_secret = (os.environ.get("BLOGGER_CLIENT_SECRET") or "").strip()
     refresh_token = (os.environ.get("BLOGGER_REFRESH_TOKEN") or "").strip()
-
-    if not all([blog_id, client_id, client_secret, refresh_token]):
-        return "خطأ: متغيرات البيئة الخاصة بـ Blogger غير مكتملة (BLOG_ID, BLOGGER_CLIENT_ID, BLOGGER_CLIENT_SECRET, BLOGGER_REFRESH_TOKEN)."
-
-    # Refresh Access Token
+    if not all([client_id, client_secret, refresh_token]):
+        return None, "خطأ: متغيرات البيئة الخاصة بـ Blogger غير مكتملة (BLOGGER_CLIENT_ID, BLOGGER_CLIENT_SECRET, BLOGGER_REFRESH_TOKEN)."
     token_url = "https://oauth2.googleapis.com/token"
     token_data = {
         "client_id": client_id,
@@ -201,12 +197,22 @@ def blogger_manager(action, title="", content="", labels="", post_id=""):
     try:
         tr = requests.post(token_url, data=token_data, timeout=15)
         if tr.status_code != 200:
-            return f"فشل تجديد توكن البلوجر: {tr.text}"
+            return None, f"فشل تجديد توكن البلوجر: {tr.text}"
         access_token = tr.json().get("access_token")
         if not access_token:
-            return f"فشل الحصول على access_token من استجابة جوجل: {tr.text}"
+            return None, f"فشل الحصول على access_token من استجابة جوجل: {tr.text}"
+        return access_token, None
     except Exception as e:
-        return f"خطأ أثناء الاتصال بمزود التوكن: {e}"
+        return None, f"خطأ أثناء الاتصال بمزود التوكن: {e}"
+
+def blogger_manager(action, title="", content="", labels="", post_id="", image_url="", image_b64=""):
+    blog_id = (os.environ.get("BLOG_ID") or "").strip()
+    if not blog_id:
+        return "خطأ: متغير البيئة BLOG_ID غير معرف."
+
+    access_token, err = _get_blogger_token()
+    if err:
+        return err
 
     headers = {
         "Authorization": f"Bearer {access_token}",
@@ -214,11 +220,24 @@ def blogger_manager(action, title="", content="", labels="", post_id=""):
     }
     api_base = f"https://www.googleapis.com/blogger/v3/blogs/{blog_id}/posts"
 
+    final_image_src = ""
+    if image_url:
+        final_image_src = image_url.strip()
+    elif image_b64:
+        final_image_src = image_b64.strip()
+
+    image_html = ""
+    if final_image_src:
+        alt_text = title.strip() if title else "صورة المقال"
+        caption_text = title.strip() if title else "صورة توضيحية"
+        image_html = f'<figure style="margin:0 0 20px 0;text-align:center;"><img src="{final_image_src}" alt="{alt_text}" style="width:100%;max-width:720px;border-radius:12px;"><figcaption style="color:#666;font-size:14px;margin-top:6px;">{caption_text}</figcaption></figure>\n'
+
     try:
         if action == "post":
+            full_content = image_html + content
             payload = {
                 "title": title,
-                "content": content,
+                "content": full_content,
                 "labels": [l.strip() for l in labels.split(",") if l.strip()] if labels else []
             }
             res = requests.post(api_base, headers=headers, json=payload, timeout=20)
@@ -228,22 +247,56 @@ def blogger_manager(action, title="", content="", labels="", post_id=""):
             return f"فشل نشر المقال: {res.text}"
 
         elif action == "list":
-            res = requests.get(api_base, headers=headers, params={"maxResults": 10}, timeout=20)
+            all_posts = []
+            page_token = None
+            while True:
+                params = {"maxResults": 100}
+                if page_token:
+                    params["pageToken"] = page_token
+                res = requests.get(api_base, headers=headers, params=params, timeout=20)
+                if res.status_code != 200:
+                    return f"فشل جلب المقالات: {res.text}"
+                data = res.json()
+                items = data.get("items", [])
+                all_posts.extend(items)
+                page_token = data.get("nextPageToken")
+                if not page_token or not items:
+                    break
+            
+            total_count = len(all_posts)
+            if total_count == 0:
+                return "لا توجد مقالات منشورة في المدونة."
+            
+            out = [f"العدد الكلي الدقيق للمقالات: {total_count}\nقائمة المقالات:"]
+            for idx, p in enumerate(all_posts, 1):
+                out.append(f"{idx}. الرقم (ID): {p.get('id')} | العنوان: {p.get('title')} | الرابط: {p.get('url')}")
+            return "\n".join(out)
+
+        elif action == "get":
+            if not post_id:
+                return "خطأ: يجب تحديد معرف المقال (post_id) لجلب تفاصيله."
+            res = requests.get(f"{api_base}/{post_id}", headers=headers, timeout=20)
             if res.status_code == 200:
-                posts = res.json().get("items", [])
-                if not posts: return "لا توجد مقالات منشورة في المدونة."
-                out = []
-                for p in posts:
-                    out.append(f"- المعرف: {p.get('id')} | العنوان: {p.get('title')} | الرابط: {p.get('url')}")
-                return "\n".join(out)
-            return f"فشل جلب المقالات: {res.text}"
+                p = res.json()
+                t = p.get('title', '')
+                c = p.get('content', '')
+                lbls = ", ".join(p.get('labels', []))
+                return f"العنوان: {t}\nالتصنيفات: {lbls}\nمحتوى المقال:\n{c}"
+            return f"فشل جلب تفاصيل المقال: {res.text}"
 
         elif action == "update":
             if not post_id:
                 return "خطأ: يجب تحديد معرف المقال (post_id) لتعديله."
             payload = {}
             if title: payload["title"] = title
-            if content: payload["content"] = content
+            if content:
+                full_content = image_html + content if image_html else content
+                payload["content"] = full_content
+            elif image_html:
+                get_res = requests.get(f"{api_base}/{post_id}", headers=headers, timeout=20)
+                if get_res.status_code == 200:
+                    old_content = get_res.json().get('content', '')
+                    payload["content"] = image_html + old_content
             if labels: payload["labels"] = [l.strip() for l in labels.split(",") if l.strip()]
             
             res = requests.patch(f"{api_base}/{post_id}", headers=headers, json=payload, timeout=20)
@@ -252,6 +305,92 @@ def blogger_manager(action, title="", content="", labels="", post_id=""):
                 return f"تم تعديل المقال بنجاح! الرابط: {data.get('url', 'غير متوفر')}"
             return f"فشل تعديل المقال: {res.text}"
         else:
-            return "عملية بلوجر غير معروفة (اختر: post, list, update)."
+            return "عملية بلوجر غير معروفة (اختر: post, list, get, update)."
     except Exception as e:
         return f"خطأ في تنفيذ عملية Blogger API: {e}"
+
+def gsc_inspector(action, page_url=""):
+    access_token, err = _get_blogger_token()
+    if err:
+        return err
+
+    site_url = (os.environ.get("SITE_URL") or os.environ.get("BLOG_URL") or "").strip()
+    if not site_url:
+        blog_id = (os.environ.get("BLOG_ID") or "").strip()
+        if blog_id:
+            try:
+                br = requests.get(f"https://www.googleapis.com/blogger/v3/blogs/{blog_id}", headers={"Authorization": f"Bearer {access_token}"}, timeout=15)
+                if br.status_code == 200:
+                    site_url = br.json().get("url", "")
+            except Exception:
+                pass
+    
+    if not site_url:
+        return "خطأ: متغير البيئة SITE_URL أو BLOG_URL غير معرف، ولا يمكن تحديد نطاق الموقع لـ Search Console."
+
+    encoded_site = urllib.parse.quote(site_url, safe='')
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json"
+    }
+
+    try:
+        if action == "inspect":
+            if not page_url:
+                return "خطأ: يجب تحديد رابط الصفحة (page_url) لفحصها."
+            inspect_url = "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect"
+            payload = {
+                "inspectionUrl": page_url,
+                "siteUrl": site_url
+            }
+            res = requests.post(inspect_url, headers=headers, json=payload, timeout=20)
+            if res.status_code == 200:
+                data = res.json().get("inspectionResult", {})
+                status = data.get("indexStatusResult", {})
+                verdict = status.get("verdict", "غير معروف")
+                coverage = status.get("coverageState", "غير معروف")
+                last_crawl = status.get("lastCrawlTime", "غير متوفر")
+                return f"نتيجة فحص الرابط ({page_url}):\n- الحالة العامة (Verdict): {verdict}\n- حالة الفهرسة (Coverage): {coverage}\n- آخر زحف (Last Crawl): {last_crawl}"
+            return f"فشل فحص الرابط عبر Search Console: {res.text}"
+
+        elif action == "sitemap":
+            sitemap_target = page_url if page_url else f"{site_url.rstrip('/')}/sitemap.xml"
+            sitemaps_api = f"https://www.googleapis.com/webmasters/v3/sites/{encoded_site}/sitemaps/{urllib.parse.quote(sitemap_target, safe='')}"
+            res = requests.put(sitemaps_api, headers=headers, timeout=20)
+            if res.status_code in (200, 204):
+                return f"تم إرسال خريطة الموقع بنجاح: {sitemap_target}"
+            return f"فشل إرسال خريطة الموقع: {res.text}"
+
+        elif action == "analytics":
+            query_api = f"https://www.googleapis.com/webmasters/v3/sites/{encoded_site}/searchAnalytics/query"
+            from datetime import datetime, timedelta
+            end_date = (datetime.utcnow() - timedelta(days=3)).timedelta(days=3) if hasattr(datetime.utcnow() - timedelta(days=3), 'timedelta') else (datetime.utcnow() - timedelta(days=3)).strftime("%Y-%m-%d")
+            # لتجنب أي خطأ في التاريخ نحسبه بشكل مباشر وبسيط:
+            now = datetime.utcnow()
+            end_date = (now - timedelta(days=3)).strftime("%Y-%m-%d")
+            start_date = (now - timedelta(days=30)).strftime("%Y-%m-%d")
+            payload = {
+                "startDate": start_date,
+                "endDate": end_date,
+                "dimensions": ["query"],
+                "rowLimit": 15
+            }
+            res = requests.post(query_api, headers=headers, json=payload, timeout=20)
+            if res.status_code == 200:
+                rows = res.json().get("rows", [])
+                if not rows:
+                    return "لا توجد بيانات أداء أو كلمات مفتاحية مسجلة لهذه الفترة."
+                out = ["أبرز الكلمات المفتاحية وأداء البحث (آخر 30 يوماً):"]
+                for r in rows:
+                    q = r.get("keys", [""])[0]
+                    clicks = r.get("clicks", 0)
+                    impressions = r.get("impressions", 0)
+                    ctr = round(r.get("ctr", 0) * 100, 2)
+                    position = round(r.get("position", 0), 1)
+                    out.append(f"- الكلمة: {q} | النقرات: {clicks} | الظهور: {impressions} | نسبة النقر (CTR): {ctr}% | الترتيب: {position}")
+                return "\n".join(out)
+            return f"فشل جلب تقرير الأداء: {res.text}"
+        else:
+            return "عملية Search Console غير معروفة (اختر: inspect, sitemap, analytics)."
+    except Exception as e:
+        return f"خطأ في تنفيذ عملية Google Search Console API: التوكن أو الاتصال غير صالح ({e})"
