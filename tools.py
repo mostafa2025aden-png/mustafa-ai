@@ -25,7 +25,6 @@ def read_url(u):
 
 def web_search(q):
     results = []
-    # 1. Google News RSS
     try:
         encoded_q = urllib.parse.quote(q)
         rss_url = f"https://news.google.com/rss/search?q={encoded_q}&hl=ar&gl=YE&ceid=YE:ar"
@@ -40,7 +39,6 @@ def web_search(q):
     except Exception:
         pass
 
-    # 2. DuckDuckGo Lite
     try:
         d = "lite." + "duckduckgo." + "com/lite/"
         r = requests.post(f"https://{d}", data={"q": q}, headers=H, timeout=15)
@@ -182,3 +180,78 @@ def make_video(script, prompt):
     for f in temps:
         if os.path.exists(f): os.remove(f)
     return f"/static/outputs/{vname}"
+
+def blogger_manager(action, title="", content="", labels="", post_id=""):
+    blog_id = os.environ.get("BLOG_ID", "").strip()
+    client_id = os.environ.get("BLOGGER_CLIENT_ID", "").strip()
+    client_secret = os.environ.get("BLOGGER_CLIENT_SECRET", "").strip()
+    refresh_token = os.environ.get("BLOGGER_REFRESH_TOKEN", "").strip()
+
+    if not all([blog_id, client_id, client_secret, refresh_token]):
+        return "خطأ: متغيرات البيئة الخاصة بـ Blogger غير مكتملة (BLOG_ID, BLOGGER_CLIENT_ID, BLOGGER_CLIENT_SECRET, BLOGGER_REFRESH_TOKEN)."
+
+    # Refresh Access Token
+    token_url = "https://oauth2.googleapis.com/token"
+    token_data = {
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "refresh_token": refresh_token,
+        "grant_type": "refresh_token"
+    }
+    try:
+        tr = requests.post(token_url, data=token_data, timeout=15)
+        if tr.status_code != 200:
+            return f"فشل تجديد توكن البلوجر: {tr.text}"
+        access_token = tr.json().get("access_token")
+        if not access_token:
+            return "فشل الحصول على access_token من استجابة جوجل."
+    except Exception as e:
+        return f"خطأ أثناء الاتصال بمزود التوكن: {e}"
+
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json"
+    }
+    api_base = f"https://www.googleapis.com/blogger/v3/blogs/{blog_id}/posts"
+
+    try:
+        if action == "post":
+            payload = {
+                "title": title,
+                "content": content,
+                "labels": [l.strip() for l in labels.split(",") if l.strip()] if labels else []
+            }
+            res = requests.post(api_base, headers=headers, json=payload, timeout=20)
+            if res.status_code in (200, 201):
+                data = res.json()
+                return f"تم نشر المقال بنجاح! الرابط: {data.get('url', 'غير متوفر')}"
+            return f"فشل نشر المقال: {res.text}"
+
+        elif action == "list":
+            res = requests.get(api_base, headers=headers, params={"maxResults": 10}, timeout=20)
+            if res.status_code == 200:
+                posts = res.json().get("items", [])
+                if not posts: return "لا توجد مقالات منشورة في المدونة."
+                out = []
+                for p in posts:
+                    out.append(f"- المعرف: {p.get('id')} | العنوان: {p.get('title')} | الرابط: {p.get('url')}")
+                return "\n".join(out)
+            return f"فشل جلب المقالات: {res.text}"
+
+        elif action == "update":
+            if not post_id:
+                return "خطأ: يجب تحديد معرف المقال (post_id) لتعديله."
+            payload = {}
+            if title: payload["title"] = title
+            if content: payload["content"] = content
+            if labels: payload["labels"] = [l.strip() for l in labels.split(",") if l.strip()]
+            
+            res = requests.patch(f"{api_base}/{post_id}", headers=headers, json=payload, timeout=20)
+            if res.status_code == 200:
+                data = res.json()
+                return f"تم تعديل المقال بنجاح! الرابط: {data.get('url', 'غير متوفر')}"
+            return f"فشل تعديل المقال: {res.text}"
+        else:
+            return "عملية بلوجر غير معروفة (اختر: post, list, update)."
+    except Exception as e:
+        return f"خطأ في تنفيذ عملية Blogger API: {e}"
