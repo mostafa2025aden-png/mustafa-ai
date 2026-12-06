@@ -182,10 +182,10 @@ def make_video(script, prompt):
     return f"/static/outputs/{vname}"
 
 def blogger_manager(action, title="", content="", labels="", post_id=""):
-    blog_id = os.environ.get("BLOG_ID", "").strip()
-    client_id = os.environ.get("BLOGGER_CLIENT_ID", "").strip()
-    client_secret = os.environ.get("BLOGGER_CLIENT_SECRET", "").strip()
-    refresh_token = os.environ.get("BLOGGER_REFRESH_TOKEN", "").strip()
+    blog_id = (os.environ.get("BLOG_ID") or "").strip()
+    client_id = (os.environ.get("BLOGGER_CLIENT_ID") or "").strip()
+    client_secret = (os.environ.get("BLOGGER_CLIENT_SECRET") or "").strip()
+    refresh_token = (os.environ.get("BLOGGER_REFRESH_TOKEN") or "").strip()
 
     if not all([blog_id, client_id, client_secret, refresh_token]):
         return "خطأ: متغيرات البيئة الخاصة بـ Blogger غير مكتملة (BLOG_ID, BLOGGER_CLIENT_ID, BLOGGER_CLIENT_SECRET, BLOGGER_REFRESH_TOKEN)."
@@ -204,7 +204,7 @@ def blogger_manager(action, title="", content="", labels="", post_id=""):
             return f"فشل تجديد توكن البلوجر: {tr.text}"
         access_token = tr.json().get("access_token")
         if not access_token:
-            return "فشل الحصول على access_token من استجابة جوجل."
+            return f"فشل الحصول على access_token من استجابة جوجل: {tr.text}"
     except Exception as e:
         return f"خطأ أثناء الاتصال بمزود التوكن: {e}"
 
