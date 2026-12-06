@@ -1,7 +1,7 @@
 import os, re, json, base64, random, string, requests
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
-from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_api
+from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager
 from ui import HTML_UI
 
 app = Flask(__name__)
@@ -31,29 +31,14 @@ BASE_TOOLS = [
     {"name": "image_studio_bot", "description": "Generate an AI image and optionally add text.", "parameters": {"type": "OBJECT", "properties": {"prompt": {"type": "STRING"}, "overlay_text": {"type": "STRING"}}, "required": ["prompt"]}},
     {"name": "video_studio_bot", "description": "Create a narrated Arabic MP4 video.", "parameters": {"type": "OBJECT", "properties": {"script": {"type": "STRING"}, "prompt": {"type": "STRING"}}, "required": ["script", "prompt"]}},
     {"name": "python_sandbox_bot", "description": "Execute Python code.", "parameters": {"type": "OBJECT", "properties": {"code": {"type": "STRING"}}, "required": ["code"]}},
-    {"name": "auto_memory_bot", "description": "Save important facts permanently.", "parameters": {"type": "OBJECT", "properties": {"fact": {"type": "STRING"}}, "required": ["fact"]}}
+    {"name": "auto_memory_bot", "description": "Save important facts permanently.", "parameters": {"type": "OBJECT", "properties": {"fact": {"type": "STRING"}}, "required": ["fact"]}},
+    {"name": "blogger_manager_bot", "description": "Manage Google Blogger posts (action: post, list, update).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "title": {"type": "STRING"}, "content": {"type": "STRING"}, "labels": {"type": "STRING"}, "post_id": {"type": "STRING"}}, "required": ["action"]}}
 ]
 
 UPGRADE_TOOL = {
     "name": "self_upgrade_bot",
     "description": "Owner ONLY: Read or write any file in GitHub repo (app.py, ui.py, tools.py).",
     "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}
-}
-
-BLOGGER_TOOL = {
-    "name": "blogger_manager_bot",
-    "description": "Owner ONLY: Manage Blogger posts (list, get, create, update, delete).",
-    "parameters": {
-        "type": "OBJECT",
-        "properties": {
-            "action": {"type": "STRING", "description": "list, get, create, update, delete"},
-            "title": {"type": "STRING"},
-            "content": {"type": "STRING"},
-            "labels": {"type": "STRING"},
-            "post_id": {"type": "STRING"}
-        },
-        "required": ["action"]
-    }
 }
 
 def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg"):
@@ -63,7 +48,6 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
     tools_list = list(BASE_TOOLS)
     if is_owner:
         tools_list.append(UPGRADE_TOOL)
-        tools_list.append(BLOGGER_TOOL)
     TOOLS_SPEC = [{"function_declarations": tools_list}]
 
     role = """أنت Mustafa AI الفائق لمصطفى. أسلوبك ذكي، ودود، وتفاعلي جداً باللهجة العربية البيضاء:
@@ -109,6 +93,8 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
             elif fn == "auto_memory_bot":
                 db = get_db(); db.execute("INSERT INTO mems(username, fact) VALUES(?,?)", (user, args.get("fact", ""))); db.commit(); db.close()
                 out = "تم الحفظ في الذاكرة الدائمة."
+            elif fn == "blogger_manager_bot":
+                out = blogger_manager(args.get("action", ""), args.get("title", ""), args.get("content", ""), args.get("labels", ""), args.get("post_id", ""))
             elif fn == "self_upgrade_bot":
                 if not is_owner: out = "مرفوض: التطوير الذاتي للمالك فقط."
                 elif args.get("action") == "read":
@@ -116,9 +102,6 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
                     r = requests.get(f"https://{raw_h}/{REPO_NAME}/main/{args.get('filename')}", timeout=15)
                     out = r.text if r.status_code == 200 else "الملف غير موجود."
                 else: out = github_self_edit(args.get("filename"), args.get("content", ""))
-            elif fn == "blogger_manager_bot":
-                if not is_owner: out = "مرفوض: إدارة المدونة للمالك فقط."
-                else: out = blogger_api(action=args.get("action", "list"), title=args.get("title", ""), content=args.get("content", ""), labels=args.get("labels", ""), post_id=args.get("post_id", ""))
             else: out = "أداة غير معروفة."
             fresp.append({"functionResponse": {"name": fn, "response": {"result": out}}})
         contents.append({"role": "user", "parts": fresp})
