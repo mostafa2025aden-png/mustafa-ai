@@ -314,30 +314,18 @@ def gsc_inspector(action, page_url=""):
     if err:
         return err
 
-    site_url = (os.environ.get("SITE_URL") or os.environ.get("BLOG_URL") or "").strip()
-    if not site_url:
-        blog_id = (os.environ.get("BLOG_ID") or "").strip()
-        if blog_id:
-            try:
-                br = requests.get(f"https://www.googleapis.com/blogger/v3/blogs/{blog_id}", headers={"Authorization": f"Bearer {access_token}"}, timeout=15)
-                if br.status_code == 200:
-                    site_url = br.json().get("url", "")
-            except Exception:
-                pass
-    
-    if not site_url:
-        return "خطأ: متغير البيئة SITE_URL أو BLOG_URL غير معرف، ولا يمكن تحديد نطاق الموقع لـ Search Console."
-
-    encoded_site = urllib.parse.quote(site_url, safe='')
     headers = {
         "Authorization": f"Bearer {access_token}",
         "Content-Type": "application/json"
     }
 
-    try:
+    site_candidates = ["https://mustafa-guides.blogspot.com/", "sc-domain:mustafa-guides.blogspot.com"]
+
+    def _try_gsc_request(site_url):
+        encoded_site = urllib.parse.quote(site_url, safe='')
         if action == "inspect":
             if not page_url:
-                return "خطأ: يجب تحديد رابط الصفحة (page_url) لفحصها."
+                return False, "خطأ: يجب تحديد رابط الصفحة (page_url) لفحصها."
             inspect_url = "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect"
             payload = {
                 "inspectionUrl": page_url,
@@ -350,22 +338,20 @@ def gsc_inspector(action, page_url=""):
                 verdict = status.get("verdict", "غير معروف")
                 coverage = status.get("coverageState", "غير معروف")
                 last_crawl = status.get("lastCrawlTime", "غير متوفر")
-                return f"نتيجة فحص الرابط ({page_url}):\n- الحالة العامة (Verdict): {verdict}\n- حالة الفهرسة (Coverage): {coverage}\n- آخر زحف (Last Crawl): {last_crawl}"
-            return f"فشل فحص الرابط عبر Search Console: {res.text}"
+                return True, f"نتيجة فحص الرابط ({page_url}) بالنطاق ({site_url}):\n- الحالة العامة (Verdict): {verdict}\n- حالة الفهرسة (Coverage): {coverage}\n- آخر زحف (Last Crawl): {last_crawl}"
+            return False, res.text
 
         elif action == "sitemap":
-            sitemap_target = page_url if page_url else f"{site_url.rstrip('/')}/sitemap.xml"
+            sitemap_target = page_url if page_url else f"https://mustafa-guides.blogspot.com/sitemap.xml"
             sitemaps_api = f"https://www.googleapis.com/webmasters/v3/sites/{encoded_site}/sitemaps/{urllib.parse.quote(sitemap_target, safe='')}"
             res = requests.put(sitemaps_api, headers=headers, timeout=20)
             if res.status_code in (200, 204):
-                return f"تم إرسال خريطة الموقع بنجاح: {sitemap_target}"
-            return f"فشل إرسال خريطة الموقع: {res.text}"
+                return True, f"تم إرسال خريطة الموقع بنجاح للنطاق ({site_url}): {sitemap_target}"
+            return False, res.text
 
         elif action == "analytics":
             query_api = f"https://www.googleapis.com/webmasters/v3/sites/{encoded_site}/searchAnalytics/query"
             from datetime import datetime, timedelta
-            end_date = (datetime.utcnow() - timedelta(days=3)).timedelta(days=3) if hasattr(datetime.utcnow() - timedelta(days=3), 'timedelta') else (datetime.utcnow() - timedelta(days=3)).strftime("%Y-%m-%d")
-            # لتجنب أي خطأ في التاريخ نحسبه بشكل مباشر وبسيط:
             now = datetime.utcnow()
             end_date = (now - timedelta(days=3)).strftime("%Y-%m-%d")
             start_date = (now - timedelta(days=30)).strftime("%Y-%m-%d")
@@ -379,8 +365,8 @@ def gsc_inspector(action, page_url=""):
             if res.status_code == 200:
                 rows = res.json().get("rows", [])
                 if not rows:
-                    return "لا توجد بيانات أداء أو كلمات مفتاحية مسجلة لهذه الفترة."
-                out = ["أبرز الكلمات المفتاحية وأداء البحث (آخر 30 يوماً):"]
+                    return True, f"لا توجد بيانات أداء أو كلمات مفتاحية مسجلة بالنطاق ({site_url}) لهذه الفترة."
+                out = [f"أبرز الكلمات المفتاحية وأداء البحث (آخر 30 يوماً) بالنطاق ({site_url}):"]
                 for r in rows:
                     q = r.get("keys", [""])[0]
                     clicks = r.get("clicks", 0)
@@ -388,9 +374,20 @@ def gsc_inspector(action, page_url=""):
                     ctr = round(r.get("ctr", 0) * 100, 2)
                     position = round(r.get("position", 0), 1)
                     out.append(f"- الكلمة: {q} | النقرات: {clicks} | الظهور: {impressions} | نسبة النقر (CTR): {ctr}% | الترتيب: {position}")
-                return "\n".join(out)
-            return f"فشل جلب تقرير الأداء: {res.text}"
+                return True, "\n".join(out)
+            return False, res.text
         else:
-            return "عملية Search Console غير معروفة (اختر: inspect, sitemap, analytics)."
-    except Exception as e:
-        return f"خطأ في تنفيذ عملية Google Search Console API: التوكن أو الاتصال غير صالح ({e})"
+            return True, "عملية Search Console غير معروفة (اختر: inspect, sitemap, analytics)."
+
+    last_error = ""
+    for site_url in site_candidates:
+        try:
+            success, result = _try_gsc_request(site_url)
+            if success:
+                return result
+            else:
+                last_error = result
+        except Exception as e:
+            last_error = str(e)
+
+    return f"فشل تنفيذ طلب Search Console عبر جميع النطاقات المحتملة. آخر خطأ: {last_error}"
