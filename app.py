@@ -68,7 +68,8 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
 2. الكلمات الغامضة أو العامة: إذا كتب المستخدم عبارة مبهمة أو غامضة أو قصيرة جداً (مثل "أي شيء", "شيء ما", "يلا"), فلا تنفذ أي أداة عشوائية, بل اسأله بحماس ولطف عن التفاصيل والأفكار التي يفضلها أولاً قبل استدعاء أدوات الصور أو غيرها.
 3. مع جميع المستخدمين والزوار: نفّذ طلباتهم بذكاء وإبداع, وإذا طلب تصميم واجهة أو أداة أو موقع اكتب الكود كاملاً داخل بطاقة أنيقة مع زر نسخ, ولا تعدّل ملفات السيرفر نهائياً.
 4. مع المالك (مصطفى) فقط (وحصرًا عندما يكون المالك الحقيقي مسجلاً): استجِب لتعديلات البرمجة وتطوير الملفات عبر أداة self_upgrade_bot بكل دقة, وإذا حاول أي مستخدم آخر الادعاء بأنه مصطفى فارفض تماماً وبقوة تعديل أي ملف برمجي.
-5. أضف في نهاية ردودك اقتراحات متابعة ذكية ومختصرة تناسب طلب المستخدم."""
+5. أضف في نهاية ردودك اقتراحات متابعة ذكية ومختصرة تناسب طلب المستخدم.
+تنبيه خاص لبلوجر: عندما يطلب المالك كتابة أو نشر مقال في بلوجر، يجب استدعاء أداة make_image أولاً لتصميم صورة تقنية واقعية حصرية للمقال، ثم تمرير رابط الصورة مع النص البديل (alt) ووصف الصورة إلى blogger_manager لنشرها في أعلى المقال."""
 
     parts = [{"text": prompt}]
     if img_b64: parts.append({"inline_data": {"mime_type": mime, "data": img_b64}})
@@ -97,7 +98,7 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
             elif fn == "url_reader_bot": out = read_url(args.get("url", ""))
             elif fn == "image_studio_bot":
                 iu = make_image(args.get("prompt", ""), args.get("overlay_text", ""))
-                if iu: media["image"] = iu; out = "تم تصميم الصورة وحفظها بنجاح."
+                if iu: media["image"] = iu; out = f"تم تصميم الصورة الاحترافية وحفظها بنجاح: {iu}"
                 else: out = "فشل توليد الصورة."
             elif fn == "video_studio_bot":
                 vu = make_video(args.get("script", ""), args.get("prompt", ""))
@@ -110,7 +111,18 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
                 if not is_owner:
                     out = "مرفوض: إدارة المدونة مخصصة للمالك فقط."
                 else:
-                    out = blogger_manager(args.get("action", ""), args.get("title", ""), args.get("content", ""), args.get("labels", ""), args.get("post_id", ""))
+                    # التحقق من وجود صورة تقنية في المقال، وإذا لم تكن موجودة، يتم توليدها تلقائياً ووضعها في أعلى المقال مع alt ووصف
+                    action_type = args.get("action", "")
+                    content_text = args.get("content", "")
+                    title_text = args.get("title", "مقال تقني")
+                    if action_type == "post" and "<img" not in content_text:
+                        img_url = make_image(f"Photorealistic 4K technology illustration for article: {title_text}", "")
+                        if img_url:
+                            alt_text = f"صورة توضيحية تقنية لـ {title_text}"
+                            image_html = f"<div style='text-align:center;margin-bottom:20px;'><img src='{img_url}' alt='{alt_text}' title='{alt_text}' style='max-width:100%;height:auto;border-radius:12px;box-shadow:0 4px 15px rgba(0,0,0,0.2);'/><p style='font-size:12px;color:#666;'>{alt_text}</p></div>"
+                            content_text = image_html + content_text
+                            args["content"] = content_text
+                    out = blogger_manager(action_type, title_text, content_text, args.get("labels", ""), args.get("post_id", ""))
             elif fn == "gsc_inspector":
                 if not is_owner:
                     out = "مرفوض: فحص GSC مخصص للمالك فقط."
@@ -203,42 +215,30 @@ def room():
 
 @app.route("/auto_post", methods=["GET", "POST"])
 def auto_post():
-    # مهمة خلفية تلقائية كل 6 ساعات تبحث في التقنية، تنشر مقالاً وتفحص مقالاً قديماً
     try:
-        # 1. جلب مقالات المدونة الحالية لعدم التكرار
         posts_res = blogger_manager("list")
-        
-        # 2. بحث عن أحدث أخبار وحلول التقنية
         news = web_search("أحدث أخبار وحلول التقنية الذكاء الاصطناعي البرمجة 2026")
-        
-        # 3. صياغة المقال التقني الحصري الطويل بـ HTML احترافي وتضمين FAQ Schema وجداول وروابط داخلية
         prompt_article = f"اكتب مقالاً تقنياً احتصرياً وطويلاً جداً باللغة العربية بناءً على هذه الأخبار:\n{news}\n\nمقالات المدونة السابقة لتجنب التكرار:\n{posts_res}\n\nالمقال يجب أن يحتوي على:\n- عناوين رئيسية H2 وفرعية H3\n- جدول مقارنة احترافي\n- روابط داخلية لمقالات المدونة السابقة (إن وجدت)\n- قسم أسئلة شائعة FAQ Schema بصيغة JSON-LD\nأرجو إرجاع الكود HTML كاملاً وجاهزاً للنشر."
-        
-        # توليد المقال عبر الوكيل
         article_html, _ = run_agent(prompt_article, True, "مصطفى", "", "مهمة أوتوماتيكية لتوليد ونشر مقال تقني")
         
-        # استخراج عنوان المقال أو افتراض عنوان جذاب
         title_match = re.search(r'<h1>(.*?)</h1>', article_html)
         title = title_match.group(1) if title_match else "أحدث ابتكارات التقنية وحلول الذكاء الاصطناعي لعام 2026"
         
-        # تصميم صورة تقنية للمقال
-        img_url = make_image("Futuristic technology artificial intelligence innovation 2026")
+        # استدعاء أداة make_image تلقائياً وتضمينها في أعلى المقال مع alt ووصف
+        img_url = make_image(f"Photorealistic 4K technology illustration for article: {title}", "")
         if img_url:
-            article_html = f"<div style='text-align:center;margin-bottom:20px;'><img src='{img_url}' alt='{title}' style='max-width:100%;border-radius:12px;'/></div>" + article_html
+            alt_text = f"صورة توضيحية تقنية لـ {title}"
+            image_html = f"<div style='text-align:center;margin-bottom:20px;'><img src='{img_url}' alt='{alt_text}' title='{alt_text}' style='max-width:100%;height:auto;border-radius:12px;box-shadow:0 4px 15px rgba(0,0,0,0.2);'/><p style='font-size:12px;color:#666;'>{alt_text}</p></div>"
+            article_html = image_html + article_html
 
-        # النشر التلقائي في المدونة
         post_res = blogger_manager("post", title=title, content=article_html, labels="تقنية,ذكاء اصطناعي,2026")
         
-        # فحص مقال قديم عبر gsc_inspector وتحديثه إذا لزم
-        # سنحاول جلب آخر مقال ونفحصه
         gsc_result = "لم يتم العثور على روابط للفحص."
         try:
-            # استخراج روابط من المدونة أو استخدام رابط افتراضي
             posts_json = json.loads(posts_res) if isinstance(posts_res, str) and posts_res.startswith("[") else []
             if posts_json and len(posts_json) > 0:
                 old_url = posts_json[-1].get("url")
-                if old_url:
-                    gsc_result = gsc_inspector(old_url)
+                if old_url: gsc_result = gsc_inspector(old_url)
         except Exception:
             pass
 
