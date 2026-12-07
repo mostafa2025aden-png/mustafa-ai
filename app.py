@@ -97,7 +97,7 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
         
         if not res:
             # Fallback if all models failed or threw errors
-            url = f"https://{d}/v1beta/models/gemini-1.5-flash:generateContent"
+            url = f"https://{d}/v1beta/models/gemini-3.5-flash-lite:generateContent"
             try:
                 res = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=45).json()
             except Exception as e:
