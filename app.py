@@ -90,7 +90,7 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
         for model_name in models_list:
             url = f"https://{d}/v1beta/models/{model_name}:generateContent"
             try:
-                response = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=45)
+                response = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=120)
                 res_json = response.json()
                 err = res_json.get("error", {})
                 err_msg = str(err.get("message", ""))
@@ -104,7 +104,7 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
         if not res:
             url = f"https://{d}/v1beta/models/gemini-3.5-flash-lite:generateContent"
             try:
-                res = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=45).json()
+                res = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=120).json()
             except Exception:
                 return "عذراً يا مصطفى، واجهنا ضغطاً مؤقتاً في الخدمة ونحاول تجاوزها فوراً. تفضل بإعادة إرسال طلبك.", media
 
@@ -236,7 +236,7 @@ def auto_post():
 أعد النتيجة بصيغة JSON فقط بهذا الشكل الدقيق دون أي نص إضافي:
 {{"title": "عنوان المقال الجذاب 2026", "html": "محتوى المقال الكامل بتنسيق HTML احترافي مع عناوين H2 و H3 وجدول مقارنة وأسئلة شائعة FAQ"}}"""
         raw, _ = run_agent(gen_prompt, True, "مصطفى", "", "")
-        m = re.search(r'\{.*\}', raw, re.S)
+        m = re.search(f'\\{{.*\\}}', raw, re.S)
         data = json.loads(m.group(0)) if m else {"title": "أحدث تطورات التقنية والذكاء الاصطناعي 2026", "html": f"<p>{raw}</p>"}
         title = data.get("title", "مقال تقني حصري 2026")
         article_html = data.get("html", "")
