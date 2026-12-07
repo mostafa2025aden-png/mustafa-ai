@@ -89,7 +89,10 @@ BODY += """<div id="ov" onclick="tgl()"></div>
 <header>
   <button class="header-btn" onclick="tgl()">☰</button>
   <div class="header-title">المحادثة الحالية</div>
-  <button class="header-btn" onclick="newRoom()" title="محادثة جديدة">➕</button>
+  <div style="display:flex;gap:6px;align-items:center;">
+    <a href="/gallery" class="header-btn" title="معرض الصور والفيديو" style="text-decoration:none;font-size:16px;background:#1e40af;border-radius:8px;padding:4px 8px;color:#fff;">📂 المعرض</a>
+    <button class="header-btn" onclick="newRoom()" title="محادثة جديدة">➕</button>
+  </div>
 </header>
 
 <div id="chat">
@@ -102,7 +105,7 @@ BODY += """<div id="ov" onclick="tgl()"></div>
   <div class="popup-menu" id="popupMenu">
     <button class="popup-item" onclick="triggerFile('img')">📷 صورة</button>
     <button class="popup-item" onclick="triggerFile('pdf')">📄 ملف PDF</button>
-    <button class="popup-item" onclick="useBot('ترجم النص التالي بدقة واحترافية مع مراعاة السياق: ')">🌐 ترجمة</button>
+    <button class="popup-item" onclick="useBot('ترجم النص التالي بدقة واحترأفية مع مراعاة السياق: ')">🌐 ترجمة</button>
     <button class="popup-item" onclick="useBot('اكتب لي مقالاً احترافياً متوافقاً مع SEO ومنسقاً بعناوين رئيسية وفرعية وجداول حول: ')">📝 مقال SEO</button>
   </div>
 
