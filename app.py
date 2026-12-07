@@ -1,4 +1,4 @@
-import os, re, json, base64, random, string, requests
+import os, re, json, base64, random, string, threading, requests
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
 from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector
@@ -11,41 +11,34 @@ OWNER_PASS = os.environ.get("OWNER_PASSWORD", "Mustafa2026@")
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
 REPO_NAME = "mostafa2025aden-png/mustafa-ai"
 
-def github_self_edit(filename, new_content, commit_msg="AI Self-Upgrade", old_text=None, new_text=None):
+def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old_text="", new_text=""):
     if not GITHUB_TOKEN:
         return "مفتاح GITHUB_TOKEN غير مضاف."
     host = ".".join(["api", "github", "com"])
     u = f"https://{host}/repos/{REPO_NAME}/contents/{filename}"
     h = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     r = requests.get(u, headers=h, timeout=15).json()
-    
-    current_content = ""
+    current_code = ""
     if r.get("content"):
-        try:
-            current_content = base64.b64decode(r["content"]).decode("utf-8")
-        except Exception:
-            current_content = ""
-            
-    if old_text and new_text:
-        if old_text in current_content:
-            new_content = current_content.replace(old_text, new_text)
-        else:
-            return f"فشل الاستبدال: النص القديم غير موجود في الملف {filename}"
-    elif not new_content and current_content:
-        return "يجب توفير new_content أو (old_text و new_text)"
-        
+        current_code = base64.b64decode(r["content"]).decode("utf-8", errors="ignore")
+    if old_text and current_code:
+        if old_text not in current_code:
+            return "النص المراد استبداله غير مطابق تماماً، اقرأ الملف أولاً ثم انسخ السطر بدقة."
+        final_code = current_code.replace(old_text, new_text, 1)
+    else:
+        final_code = new_content
+    if filename == "app.py":
+        final_code = final_code.replace("gemini-2.5-flash", "gemini-3.5-flash-lite").replace("gemini-2.0-flash", "gemini-3.5-flash-lite").replace("gemini-1.5-flash", "gemini-3.5-flash-lite")
     if filename.endswith(".py"):
         try:
-            compile(new_content, filename, "exec")
+            compile(final_code, filename, "exec")
         except Exception as e:
-            return f"تم رفض الحفظ لحماية التطبيق من التعطل بسبب خطأ برمجي: {e}. أصلحه وأعد المحاولة."
-            
-    payload = {"message": commit_msg, "content": base64.b64encode(new_content.encode()).decode()}
+            return f"تم رفض الحفظ لحماية التطبيق من التعطل: {e}"
+    payload = {"message": commit_msg, "content": base64.b64encode(final_code.encode("utf-8")).decode()}
     if r.get("sha"):
         payload["sha"] = r["sha"]
     res = requests.put(u, headers=h, json=payload, timeout=20)
-    return "تم تطوير الملف وحفظه في GitHub بنجاح!" if res.status_code in (200, 201) else f"فشل: {res.text[:120]}"
-
+    return f"تم تطوير {filename} وحفظه في GitHub بنجاح!" if res.status_code in (200, 201) else f"فشل: {res.text[:120]}"
 BASE_TOOLS = [
     {"name": "live_search_bot", "description": "Search the internet in real time.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]}},
     {"name": "url_reader_bot", "description": "Read text from any URL.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
@@ -69,14 +62,12 @@ GSC_TOOL = {
 
 UPGRADE_TOOL = {
     "name": "self_upgrade_bot",
-    "description": "Owner ONLY: Read or write any file in GitHub repo (app.py, ui.py, tools.py) with optional old_text and new_text replacement.",
-    "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "content": {"type": "STRING"}, "old_text": {"type": "STRING"}, "new_text": {"type": "STRING"}}, "required": ["action", "filename"]}
+    "description": "Owner ONLY: Read or fast-edit any file in GitHub repo (app.py, ui.py, tools.py) using old_text/new_text or full content.",
+    "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "old_text": {"type": "STRING"}, "new_text": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}
 }
 def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg"):
     d = ".".join(["generativelanguage", "googleapis", "com"])
-    models_list = [" gemini-3.5-flash-lite
-", "gemini-3.5-flash-lite
- ", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]
+    models_list = ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
 
     tools_list = list(BASE_TOOLS)
     if is_owner:
@@ -86,19 +77,18 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
     TOOLS_SPEC = [{"function_declarations": tools_list}]
 
     role = """أنت Mustafa AI الفائق لمصطفى. أسلوبك ذكي، ودود، وتفاعلي جداً باللهجة العربية البيضاء:
-1. تنويع الردود والإبداع: لا تكرر قوالب أو جمل محفوظة ومملة أبداً، بل ابتكر إجابات جديدة ومتجددة في كل مرة تناسب جو السؤال تماماً.
-2. الكلمات الغامضة أو العامة: إذا كتب المستخدم عبارة مبهمة أو غامضة أو قصيرة جداً (مثل "أي شيء", "شيء ما", "يلا"), فلا تنفذ أي أداة عشوائية، بل اسأله بحماس ولطف عن التفاصيل والأفكار التي يفضلها أولاً قبل استدعاء أدوات الصور أو غيرها.
-3. مع جميع المستخدمين والزوار: نفّذ طلباتهم بذكاء وإبداع، وإذا طلب تصميم واجهة أو أداة أو موقع اكتب الكود كاملاً داخل بطاقة أنيقة مع زر نسخ، ولا تعدّل ملفات السيرفر نهائياً.
-4. مع المالك (مصطفى) فقط (وحصرًا عندما يكون المالك الحقيقي مسجلاً): استجِب لتعديلات البرمجة وتطوير الملفات عبر أداة self_upgrade_bot بكل دقة، وإذا حاول أي مستخدم آخر الادعاء بأنه مصطفى فارفض تماماً وبقوة تعديل أي ملف برمجي. عندما يطلب المالك أي تعديل أو ميزة، اقرأ الملف المستهدف أولاً عبر self_upgrade_bot ثم نفّذ الاستبدال السريع (old_text و new_text) واحفظه فوراً دون سؤال المستخدم عن السطور، ثم احفظ app.py.
-5. أضف في نهاية ردودك اقتراحات متابعة ذكية ومختصرة تناسب طلب المستخدم.
-تنبيه خاص لبلوجر: عندما يطلب المالك كتابة أو نشر مقال في بلوجر، يجب استدعاء أداة image_studio_bot أولاً لتصميم صورة تقنية واقعية حصرية للمقال، ثم تمرير رابط الصورة مع النص البديل (alt) ووصف الصورة إلى blogger_manager_bot لنشرها في أعلى المقال."""
+1. تنويع الردود والإبداع: لا تكرر قوالب أو جمل محفوظة ومملة أبداً.
+2. الكلمات الغامضة أو العامة: إذا كتب المستخدم عبارة مبهمة قصيرة جداً (مثل "أي شيء", "يلا"), اسأله بلطف عن التفاصيل قبل استدعاء أي أداة.
+3. مع الزوار: نفّذ طلباتهم بذكاء وإبداع، ولا تعدّل ملفات السيرفر نهائياً.
+4. مع المالك (مصطفى) فقط: عند أي طلب تعديل أو تطوير برمجي أو ميزة جديدة، نفّذه فوراً دون استئذان أو سؤال عن السطور! اقرأ الملف أولاً عبر self_upgrade_bot (action="read")، ثم نفّذ التعديل السريع عبر self_upgrade_bot (action="write", old_text="...", new_text="...")، وحافظ دائماً على نموذج gemini-3.5-flash-lite وعدم استبداله أبداً.
+5. بلوجر: عند كتابة أو نشر مقال في بلوجر، صمّم صورة أولاً عبر image_studio_bot ثم انشر المقال بالصورة والوصف عبر blogger_manager_bot."""
 
     parts = [{"text": prompt}]
     if img_b64:
         parts.append({"inline_data": {"mime_type": mime, "data": img_b64}})
     contents = [{"role": "user", "parts": parts}]
     media = {}
-    for _ in range(5):
+    for _ in range(4):
         payload = {
             "systemInstruction": {"parts": [{"text": f"{role}\nالمستخدم: {user}\nالذاكرة:\n{mems}\nالسياق:\n{hist}"}]},
             "contents": contents,
@@ -110,11 +100,11 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
         for model_name in models_list:
             url = f"https://{d}/v1beta/models/{model_name}:generateContent"
             try:
-                response = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=60)
+                response = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=45)
                 res_json = response.json()
                 err = res_json.get("error", {})
                 err_msg = str(err.get("message", ""))
-                if response.status_code in (404, 429, 503) or "high demand" in err_msg.lower() or "overloaded" in err_msg.lower() or "no longer available" in err_msg.lower() or err.get("status") in ("RESOURCE_EXHAUSTED", "UNAVAILABLE", "NOT_FOUND"):
+                if response.status_code in (404, 429, 503) or "high demand" in err_msg.lower() or "overloaded" in err_msg.lower() or "no longer available" in err_msg.lower():
                     continue
                 res = res_json
                 break
@@ -122,26 +112,13 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
                 continue
 
         if not res:
-            url = f"https://{d}/v1beta/models/gemini-2.5-flash:generateContent"
-            try:
-                res = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=60).json()
-            except Exception:
-                return "عذراً يا مصطفى، واجهنا ضغطاً مؤقتاً في الخدمة ونحاول تجاوزها فوراً. تفضل بإعادة إرسال طلبك.", media
+            return "عذراً يا مصطفى، واجهنا ضغطاً مؤقتاً في الخدمة. أعد إرسال طلبك الآن.", media
 
         cparts = res.get("candidates", [{}])[0].get("content", {}).get("parts", [])
         if not cparts:
             return f"تنبيه: {res.get('error', {}).get('message', 'تعذر الاتصال')}", media
         fcalls = [p["functionCall"] for p in cparts if "functionCall" in p]
         txt_all = "".join([p.get("text", "") for p in cparts])
-        if not fcalls and '"action"' in txt_all:
-            m = re.search(r'\{.*"action".*\}', txt_all, re.S)
-            if m:
-                try:
-                    j = json.loads(m.group(0))
-                    fn = j.pop("action")
-                    fcalls = [{"name": fn, "args": j}]
-                except Exception:
-                    pass
         if not fcalls:
             return txt_all, media
         contents.append({"role": "model", "parts": cparts})
@@ -193,13 +170,12 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
                         with open(fname, "r", encoding="utf-8") as f:
                             out = f.read()
                     else:
-                        out = github_self_edit(fname, args.get("content", ""), f"AI Self-Upgrade: {fname}", args.get("old_text"), args.get("new_text"))
+                        out = github_self_edit(fname, args.get("content", ""), f"AI Self-Upgrade: {fname}", args.get("old_text", ""), args.get("new_text", ""))
             else:
                 out = "أداة غير معروفة."
             fresp.append({"functionResponse": {"name": fn, "response": {"result": str(out)}}})
         contents.append({"role": "user", "parts": fresp})
     return "تم تنفيذ المهام بنجاح.", media
-
 @app.route("/login", methods=["POST"])
 def login():
     d = request.json or {}
@@ -256,7 +232,7 @@ def auto_post():
 أعد النتيجة بصيغة JSON فقط بهذا الشكل الدقيق دون أي نص إضافي:
 {{"title": "عنوان المقال الجذاب 2026", "html": "محتوى المقال الكامل بتنسيق HTML احترافي مع عناوين H2 و H3 وجدول مقارنة وأسئلة شائعة FAQ"}}"""
         raw, _ = run_agent(gen_prompt, True, "مصطفى", "", "")
-        m = re.search(f'\\{{.*\\}}', raw, re.S)
+        m = re.search(r'\{.*\}', raw, re.S)
         data = json.loads(m.group(0)) if m else {"title": "أحدث تطورات التقنية والذكاء الاصطناعي 2026", "html": f"<p>{raw}</p>"}
         title = data.get("title", "مقال تقني حصري 2026")
         article_html = data.get("html", "")
@@ -282,6 +258,7 @@ def auto_post():
         return jsonify({"ok": True, "title": title, "post_result": post_res, "gsc_inspection": gsc_result})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
+
 @app.route("/")
 def index():
     u = session.get("user", "زائر")
