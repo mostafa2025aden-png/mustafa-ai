@@ -123,14 +123,24 @@ def get_ar_font(size=46):
         if r.status_code == 200: open(fp, "wb").write(r.content)
     return ImageFont.truetype(fp, size) if os.path.exists(fp) else ImageFont.load_default()
 
-def make_image(prompt, overlay_text="", width=1536, height=1536):
-    try:
-        enhanced_prompt = f"{prompt}, highly detailed, professional photography, cinematic composition, ultra sharp focus, 8k resolution, photorealistic masterwork, dramatic lighting"
-        encoded_prompt = urllib.parse.quote(enhanced_prompt[:500])
-        direct_url = f"https://pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model=flux&nologo=true"
-        return direct_url
-    except Exception:
-        return f"https://pollinations.ai/prompt/{urllib.parse.quote(prompt[:200])}?width={width}&height={height}&model=flux&nologo=true"
+def make_image(user_prompt, overlay_text=""):
+    import urllib.parse
+    styles = {
+        "حقيقي": "photorealistic, natural skin texture, real photo, 85mm lens",
+        "كرتون": "Pixar style, 3D animation, colorful",
+        "انمي": "anime style, studio ghibli",
+        "سينمائي": "cinematic lighting, dramatic, movie scene",
+        "منتج": "product photography, studio lighting, clean background",
+        "شعار": "minimal logo, vector, clean design"
+    }
+    chosen_style = styles["حقيقي"]
+    for key, val in styles.items():
+        if key in user_prompt:
+            chosen_style = val
+            break
+    final_prompt = f"{user_prompt}, {chosen_style}, 8K, ultra detailed"
+    encoded = urllib.parse.quote(final_prompt)
+    return f"https://pollinations.ai/prompt/{encoded}?width=1024&height=1024&model=flux-realism&nologo=true"
 
 def make_video(script, prompt):
     os.makedirs("static/outputs", exist_ok=True)
@@ -149,9 +159,9 @@ def make_video(script, prompt):
         ip = os.path.join("static", "outputs", f"tmp_i_{ts}_{i}.jpg")
         cp = os.path.join("static", "outputs", f"tmp_c_{ts}_{i}.mp4")
         temps.extend([ip, cp])
-        r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:45])}%20{urllib.parse.quote(ang)}?width=1024&height=1024&nologo=true&seed={ts+i*7}", headers=H, timeout=60)
+        r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:45])}%20{urllib.parse.quote(ang)}?width=512&height=896&nologo=true&seed={ts+i*7}", headers=H, timeout=60)
         open(ip, "wb").write(r.content)
-        vf = "scale=1024:1024,zoompan=z='min(zoom+0.0015,1.15)':d=75:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1024x1024"
+        vf = "scale=1024:1792,zoompan=z='min(zoom+0.0015,1.15)':d=75:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=512x896"
         subprocess.run([FFMPEG, "-y", "-i", ip, "-vf", vf, "-t", "2.5", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", cp], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         clips.append(cp)
     lf = os.path.join("static", "outputs", f"tmp_l_{ts}.txt")
