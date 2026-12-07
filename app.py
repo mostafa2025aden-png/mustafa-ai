@@ -54,7 +54,7 @@ UPGRADE_TOOL = {
 
 def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg"):
     d = ".".join(["generativelanguage", "googleapis", "com"])
-    url = f"https://{d}/v1beta/models/gemini-3.5-flash-lite:generateContent"
+    models_list = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
     
     tools_list = list(BASE_TOOLS)
     if is_owner:
@@ -77,7 +77,32 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
     media = {}
     for _ in range(4):
         payload = {"systemInstruction": {"parts": [{"text": f"{role}\nالمستخدم: {user}\nالذاكرة:\n{mems}\nالسياق:\n{hist}"}]}, "contents": contents, "tools": TOOLS_SPEC, "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}}}
-        res = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=45).json()
+        
+        res = None
+        for model_name in models_list:
+            url = f"https://{d}/v1beta/models/{model_name}:generateContent"
+            try:
+                response = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=45)
+                res_json = response.json()
+                # Check if there is an error indicating high demand, 503, 429, etc.
+                err = res_json.get("error", {})
+                err_msg = str(err.get("message", ""))
+                err_code = err.get("code", response.status_code)
+                if response.status_code in (429, 503) or "high demand" in err_msg.lower() or "overloaded" in err_msg.lower() or err.get("status") in ("RESOURCE_EXHAUSTED", "UNAVAILABLE"):
+                    continue # try next model
+                res = res_json
+                break
+            except Exception:
+                continue
+        
+        if not res:
+            # Fallback if all models failed or threw errors
+            url = f"https://{d}/v1beta/models/gemini-1.5-flash:generateContent"
+            try:
+                res = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=45).json()
+            except Exception as e:
+                return f"عذراً يا مصطفى، واجهنا ضغطاً مؤقتاً في الخدمة ونحاول تجاوزها فوراً. تفضل بإعادة إرسال طلبك.", media
+
         cparts = res.get("candidates", [{}])[0].get("content", {}).get("parts", [])
         if not cparts: return f"تنبيه: {res.get('error', {}).get('message', 'تعذر الاتصال')}", media
         fcalls = [p["functionCall"] for p in cparts if "functionCall" in p]
@@ -111,7 +136,6 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
                 if not is_owner:
                     out = "مرفوض: إدارة المدونة مخصصة للمالك فقط."
                 else:
-                    # التحقق من وجود صورة تقنية في المقال، وإذا لم تكن موجودة، يتم توليدها تلقائياً ووضعها في أعلى المقال مع alt ووصف
                     action_type = args.get("action", "")
                     content_text = args.get("content", "")
                     title_text = args.get("title", "مقال تقني")
@@ -224,7 +248,6 @@ def auto_post():
         title_match = re.search(r'<h1>(.*?)</h1>', article_html)
         title = title_match.group(1) if title_match else "أحدث ابتكارات التقنية وحلول الذكاء الاصطناعي لعام 2026"
         
-        # استدعاء أداة make_image تلقائياً وتضمينها في أعلى المقال مع alt ووصف
         img_url = make_image(f"Photorealistic 4K technology illustration for article: {title}", "")
         if img_url:
             alt_text = f"صورة توضيحية تقنية لـ {title}"
