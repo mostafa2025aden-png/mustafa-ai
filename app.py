@@ -74,7 +74,7 @@ UPGRADE_TOOL = {
 }
 def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg"):
     d = ".".join(["generativelanguage", "googleapis", "com"])
-    models_list = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview"]
+    models_list = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]
 
     tools_list = list(BASE_TOOLS)
     if is_owner:
@@ -96,7 +96,7 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
         parts.append({"inline_data": {"mime_type": mime, "data": img_b64}})
     contents = [{"role": "user", "parts": parts}]
     media = {}
-    for _ in range(4):
+    for _ in range(5):
         payload = {
             "systemInstruction": {"parts": [{"text": f"{role}\nالمستخدم: {user}\nالذاكرة:\n{mems}\nالسياق:\n{hist}"}]},
             "contents": contents,
@@ -108,7 +108,7 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
         for model_name in models_list:
             url = f"https://{d}/v1beta/models/{model_name}:generateContent"
             try:
-                response = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=120)
+                response = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=60)
                 res_json = response.json()
                 err = res_json.get("error", {})
                 err_msg = str(err.get("message", ""))
@@ -120,9 +120,9 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
                 continue
 
         if not res:
-            url = f"https://{d}/v1beta/models/gemini-3.5-flash-lite:generateContent"
+            url = f"https://{d}/v1beta/models/gemini-2.5-flash:generateContent"
             try:
-                res = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=120).json()
+                res = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=60).json()
             except Exception:
                 return "عذراً يا مصطفى، واجهنا ضغطاً مؤقتاً في الخدمة ونحاول تجاوزها فوراً. تفضل بإعادة إرسال طلبك.", media
 
