@@ -125,12 +125,32 @@ def get_ar_font(size=46):
 
 def make_image(prompt, overlay_text="", width=1024, height=1024):
     try:
-        enhanced_prompt = f"{prompt}, photorealistic 4k, ultra detailed, studio lighting, cinematic composition"
-        encoded_prompt = urllib.parse.quote(enhanced_prompt[:400])
-        direct_url = f"https://pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model=flux&nologo=true"
+        api_key = os.environ.get("GEMINI_API_KEY")
+        translated_prompt = prompt
+        if api_key:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+                headers = {"Content-Type": "application/json"}
+                payload = {
+                    "contents": [{"parts": [{"text": f"Translate and enhance the following image prompt into English with a realistic photographic style (85mm lens, natural outdoor lighting, realistic skin texture, DSLR photo). Return ONLY the enhanced English prompt without any extra text or quotes: {prompt}"}]}]
+                }
+                res = requests.post(url, json=payload, headers=headers, timeout=15)
+                if res.status_code == 200:
+                    data = res.json()
+                    candidate_text = data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+                    if candidate_text.strip():
+                        translated_prompt = candidate_text.strip()
+            except Exception:
+                pass
+        
+        if not translated_prompt or translated_prompt == prompt:
+            translated_prompt = f"{prompt}, 85mm lens, natural outdoor lighting, realistic skin texture, DSLR photo"
+
+        encoded_prompt = urllib.parse.quote(translated_prompt[:500])
+        direct_url = f"https://pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model=flux-realism&nologo=true"
         return direct_url
     except Exception:
-        return f"https://pollinations.ai/prompt/{urllib.parse.quote(prompt[:200])}?width={width}&height={height}&model=flux&nologo=true"
+        return f"https://pollinations.ai/prompt/{urllib.parse.quote(prompt[:200])}?width={width}&height={height}&model=flux-realism&nologo=true"
 
 def make_video(script, prompt):
     os.makedirs("static/outputs", exist_ok=True)
