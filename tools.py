@@ -1,4 +1,4 @@
-import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET
+import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64
 from pypdf import PdfReader
 from PIL import Image, ImageDraw, ImageFont
 import arabic_reshaper
@@ -88,10 +88,8 @@ def make_tts(text):
                     candidate = data.get("candidates", [])[0]
                     part = candidate.get("content", {}).get("parts", [])[0]
                     if "inlineData" in part:
-                        import base64
                         audio_content = base64.b64decode(part["inlineData"]["data"])
                     elif "audioBytes" in part:
-                        import base64
                         audio_content = base64.b64decode(part["audioBytes"])
                 except Exception:
                     pass
@@ -125,31 +123,77 @@ def get_ar_font(size=46):
         if r.status_code == 200: open(fp, "wb").write(r.content)
     return ImageFont.truetype(fp, size) if os.path.exists(fp) else ImageFont.load_default()
 
-def make_image(prompt, overlay_text="", width=1024, height=1024):
+def make_image(prompt, overlay_text="", width=1280, height=720):
     os.makedirs("static/outputs", exist_ok=True)
-    fn = f"img_{int(time.time())}.jpg"
-    fp = os.path.join("static", "outputs", fn)
+    ts = int(time.time())
+    fn_webp = f"img_{ts}.webp"
+    fn_jpg = f"img_{ts}.jpg"
+    fp_webp = os.path.join("static", "outputs", fn_webp)
+    fp_jpg = os.path.join("static", "outputs", fn_jpg)
+    
+    enhanced_prompt = f"{prompt}, photorealistic 4k, ultra detailed, studio lighting, hyper-realistic, sharp focus, professional photography"
+    
     p = "image." + "pollinations." + "ai/prompt"
-    r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:85])}?width={width}&height={height}&nologo=true", headers=H, timeout=60)
-    if r.status_code != 200: return None
-    open(fp, "wb").write(r.content)
-    if overlay_text.strip():
+    image_bytes = None
+    
+    models_to_try = ["flux-realism", "flux", "imagen"]
+    for m in models_to_try:
         try:
-            im = Image.open(fp).convert("RGBA")
-            ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
+            url = f"https://{p}/{urllib.parse.quote(enhanced_prompt)}?width={width}&height={height}&model={m}&nologo=true&seed={ts}"
+            r = requests.get(url, headers=H, timeout=60)
+            if r.status_code == 200 and len(r.content) > 5000:
+                image_bytes = r.content
+                break
+        except Exception:
+            continue
+            
+    if not image_bytes:
+        try:
+            url = f"https://{p}/{urllib.parse.quote(enhanced_prompt)}?width={width}&height={height}&nologo=true&seed={ts}"
+            r = requests.get(url, headers=H, timeout=60)
+            if r.status_code == 200:
+                image_bytes = r.content
+        except Exception:
+            pass
+            
+    if not image_bytes:
+        return {"error": "فشل توليد الصورة من جميع النماذج المتاحة."}
+        
+    try:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        if overlay_text.strip():
+            ov = Image.new("RGBA", img.size, (0, 0, 0, 0))
             dr = ImageDraw.Draw(ov)
             reshaped = arabic_reshaper.reshape(overlay_text.strip()[:90])
             bidi_txt = get_display(reshaped)
-            fnt = get_ar_font(max(36, im.width // 20))
+            fnt = get_ar_font(max(36, img.width // 20))
             bb = dr.textbbox((0, 0), bidi_txt, font=fnt)
             tw, th = bb[2] - bb[0], bb[3] - bb[1]
-            x, y = (im.width - tw) // 2, im.height - th - 75
+            x, y = (img.width - tw) // 2, img.height - th - 75
             dr.rounded_rectangle([x - 30, y - 20, x + tw + 30, y + th + 25], radius=22, fill=(10, 15, 28, 195))
             dr.text((x, y), bidi_txt, font=fnt, fill=(255, 255, 255, 255))
-            Image.alpha_composite(im, ov).convert("RGB").save(fp, quality=95)
-        except Exception:
-            pass
-    return f"/static/outputs/{fn}"
+            img = Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
+            
+        img.save(fp_webp, "WEBP", quality=92, method=6)
+        img.save(fp_jpg, "JPEG", quality=95)
+    except Exception as e:
+        with open(fp_jpg, "wb") as f:
+            f.write(image_bytes)
+            
+    with open(fp_jpg, "rb") as f:
+        b64_str = base64.b64encode(f.read()).decode("utf-8")
+        
+    base_url_domain = "https://mustafa-ai.hf.space"
+    direct_url = f"{base_url_domain}/static/outputs/{fn_jpg}"
+    base64_ready = f"data:image/jpeg;base64,{b64_str}"
+    
+    return {
+        "url": f"/static/outputs/{fn_jpg}",
+        "direct_url": direct_url,
+        "webp_url": f"/static/outputs/{fn_webp}",
+        "base64": base64_ready,
+        "html_tag": f'<img src="{direct_url}" alt="{overlay_text or prompt}" style="width:100%;max-width:800px;border-radius:12px;" />'
+    }
 
 def make_video(script, prompt):
     os.makedirs("static/outputs", exist_ok=True)
@@ -388,6 +432,6 @@ def gsc_inspector(action, page_url=""):
             else:
                 last_error = result
         except Exception as e:
-            last_error = str(e)
+                last_error = str(e)
 
     return f"فشل تنفيذ طلب Search Console عبر جميع النطاقات المحتملة. آخر خطأ: {last_error}"
