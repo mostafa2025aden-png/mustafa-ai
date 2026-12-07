@@ -74,7 +74,9 @@ UPGRADE_TOOL = {
 }
 def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg"):
     d = ".".join(["generativelanguage", "googleapis", "com"])
-    models_list = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]
+    models_list = [" gemini-3.5-flash-lite
+", "gemini-3.5-flash-lite
+ ", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]
 
     tools_list = list(BASE_TOOLS)
     if is_owner:
