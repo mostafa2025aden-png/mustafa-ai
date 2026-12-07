@@ -129,45 +129,30 @@ def make_image(prompt, overlay_text="", width=1024, height=1024):
     fn = f"img_{ts}.webp"
     fp = os.path.join("static", "outputs", fn)
     
-    enhanced_prompt = f"{prompt}, photorealistic 4K, hyper-detailed, studio lighting, cinematic composition, ultra sharp focus, professional photography"
+    enhanced_prompt = f"{prompt}, photorealistic 4k, ultra detailed, studio lighting, cinematic composition, hyper-realistic textures, 8k resolution"
+    encoded_prompt = urllib.parse.quote(enhanced_prompt[:400])
     
-    p = "image." + "pollinations." + "ai/prompt"
-    encoded_prompt = urllib.parse.quote(enhanced_prompt[:300])
+    img_bytes = None
+    urls_to_try = [
+        f"https://image.pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model=flux-realism&nologo=true&seed={ts}",
+        f"https://image.pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&nologo=true&seed={ts}"
+    ]
     
-    success = False
-    img_data = None
-    
-    # Try models: flux-realism, flux, openai, standard
-    models_to_try = ["flux-realism", "flux", "openai", ""]
-    for m in models_to_try:
+    for u in urls_to_try:
         try:
-            model_param = f"&model={m}" if m else ""
-            url = f"https://{p}/{encoded_prompt}?width={width}&height={height}&nologo=true{model_param}&seed={ts}"
-            r = requests.get(url, headers=H, timeout=60)
-            if r.status_code == 200 and len(r.content) > 5000:
-                img_data = r.content
-                success = True
+            r = requests.get(u, headers=H, timeout=60)
+            if r.status_code == 200 and len(r.content) > 1000:
+                img_bytes = r.content
                 break
         except Exception:
             continue
             
-    if not success or not img_data:
-        try:
-            url = f"https://{p}/{encoded_prompt}?width={width}&height={height}&nologo=true"
-            r = requests.get(url, headers=H, timeout=60)
-            if r.status_code == 200:
-                img_data = r.content
-                success = True
-        except Exception:
-            pass
-            
-    if not success or not img_data:
-        return None
-
-    # Process image with Pillow for WebP/JPEG conversion and text overlay
+    if not img_bytes:
+        return {"url": None, "base64": None, "error": "تعذر توليد الصورة عبر النماذج المتاحة."}
+        
     try:
-        img_io = io.BytesIO(img_data)
-        im = Image.open(img_io).convert("RGBA")
+        image_stream = io.BytesIO(img_bytes)
+        im = Image.open(image_stream).convert("RGBA")
         
         if overlay_text.strip():
             ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
@@ -183,26 +168,20 @@ def make_image(prompt, overlay_text="", width=1024, height=1024):
             im = Image.alpha_composite(im, ov)
             
         rgb_im = im.convert("RGB")
-        rgb_im.save(fp, "WEBP", quality=95)
-    except Exception:
-        # Fallback to direct write if pillow processing fails
-        with open(fp, "wb") as f:
-            f.write(img_data)
-
-    # Generate Base64
-    try:
+        rgb_im.save(fp, "WEBP", quality=95, method=6)
+        
         with open(fp, "rb") as f:
-            b64_encoded = base64.b64encode(f.read()).decode('utf-8')
-            b64_data_uri = f"data:image/webp;base64,{b64_encoded}"
-    except Exception:
-        b64_data_uri = ""
-
-    direct_url = f"/static/outputs/{fn}"
-    return {
-        "url": direct_url,
-        "base64": b64_data_uri,
-        "path": fp
-    }
+            encoded_b64 = base64.b64encode(f.read()).decode("utf-8")
+            base64_str = f"data:image/webp;base64,{encoded_b64}"
+            
+        public_url = f"/static/outputs/{fn}"
+        return {
+            "url": public_url,
+            "base64": base64_str,
+            "html": f'<figure style="margin:0 0 20px 0;text-align:center;"><img src="{public_url}" alt="{prompt}" style="width:100%;max-width:720px;border-radius:12px;"><figcaption style="color:#666;font-size:14px;margin-top:6px;">{prompt}</figcaption></figure>'
+        }
+    except Exception as e:
+        return {"url": None, "base64": None, "error": f"خطأ في معالجة الصورة: {e}"}
 
 def make_video(script, prompt):
     os.makedirs("static/outputs", exist_ok=True)
