@@ -273,7 +273,7 @@ async function send(){
   // Animated status indicator
   let ld = document.createElement('div');
   ld.className = 'msg ai';
-  ld.innerHTML = `<div class="status-indicator"><span>جاري التفكير والتنفيذ...</span><div class="dot-flashing"><span></span><span></span><span></span></div></div>`;
+  ld.innerHTML = `<div class="status-indicator"><span>⏳ تم استلام أمرك بنجاح</span><div class="dot-flashing"><span></span><span></span><span></span></div></div>`;
   chat.appendChild(ld);
   chat.scrollTop = 999999;
 
@@ -336,6 +336,31 @@ function resetSendButton(){
   btn.textContent = '↑';
   btn.classList.remove('stop');
 }
+
+// Polling script for /job_status automatically every 4 seconds when status message appears
+setInterval(async () => {
+  try {
+    let indicators = document.querySelectorAll('.status-indicator');
+    if(indicators.length > 0) {
+      let res = await fetch('/job_status');
+      let data = await res.json();
+      if(data && data.status && data.status !== 'waiting' && data.status !== 'processing') {
+        // Find the parent .msg.ai and update it
+        indicators.forEach(ind => {
+          let msgEl = ind.closest('.msg.ai');
+          if(msgEl) {
+            msgEl.innerHTML = '';
+            renderMD(msgEl, data.reply || data.status);
+            if(data.image){ let im2 = document.createElement('img'); im2.src = data.image; msgEl.appendChild(im2); }
+            if(data.video){ let vd = document.createElement('video'); vd.controls = true; vd.src = data.video; msgEl.appendChild(vd); }
+            chat.scrollTop = 999999;
+          }
+        });
+        resetSendButton();
+      }
+    }
+  } catch(e) {}
+}, 4000);
 
 if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 """
