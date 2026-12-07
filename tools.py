@@ -124,64 +124,13 @@ def get_ar_font(size=46):
     return ImageFont.truetype(fp, size) if os.path.exists(fp) else ImageFont.load_default()
 
 def make_image(prompt, overlay_text="", width=1024, height=1024):
-    os.makedirs("static/outputs", exist_ok=True)
-    ts = int(time.time())
-    fn = f"img_{ts}.webp"
-    fp = os.path.join("static", "outputs", fn)
-    
-    enhanced_prompt = f"{prompt}, photorealistic 4k, ultra detailed, studio lighting, cinematic composition, hyper-realistic textures, 8k resolution"
-    encoded_prompt = urllib.parse.quote(enhanced_prompt[:400])
-    
-    img_bytes = None
-    urls_to_try = [
-        f"https://image.pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model=flux-realism&nologo=true&seed={ts}",
-        f"https://image.pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&nologo=true&seed={ts}"
-    ]
-    
-    for u in urls_to_try:
-        try:
-            r = requests.get(u, headers=H, timeout=60)
-            if r.status_code == 200 and len(r.content) > 1000:
-                img_bytes = r.content
-                break
-        except Exception:
-            continue
-            
-    if not img_bytes:
-        return {"url": None, "base64": None, "error": "تعذر توليد الصورة عبر النماذج المتاحة."}
-        
     try:
-        image_stream = io.BytesIO(img_bytes)
-        im = Image.open(image_stream).convert("RGBA")
-        
-        if overlay_text.strip():
-            ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
-            dr = ImageDraw.Draw(ov)
-            reshaped = arabic_reshaper.reshape(overlay_text.strip()[:90])
-            bidi_txt = get_display(reshaped)
-            fnt = get_ar_font(max(36, im.width // 20))
-            bb = dr.textbbox((0, 0), bidi_txt, font=fnt)
-            tw, th = bb[2] - bb[0], bb[3] - bb[1]
-            x, y = (im.width - tw) // 2, im.height - th - 75
-            dr.rounded_rectangle([x - 30, y - 20, x + tw + 30, y + th + 25], radius=22, fill=(10, 15, 28, 195))
-            dr.text((x, y), bidi_txt, font=fnt, fill=(255, 255, 255, 255))
-            im = Image.alpha_composite(im, ov)
-            
-        rgb_im = im.convert("RGB")
-        rgb_im.save(fp, "WEBP", quality=95, method=6)
-        
-        with open(fp, "rb") as f:
-            encoded_b64 = base64.b64encode(f.read()).decode("utf-8")
-            base64_str = f"data:image/webp;base64,{encoded_b64}"
-            
-        public_url = f"/static/outputs/{fn}"
-        return {
-            "url": public_url,
-            "base64": base64_str,
-            "html": f'<figure style="margin:0 0 20px 0;text-align:center;"><img src="{public_url}" alt="{prompt}" style="width:100%;max-width:720px;border-radius:12px;"><figcaption style="color:#666;font-size:14px;margin-top:6px;">{prompt}</figcaption></figure>'
-        }
-    except Exception as e:
-        return {"url": None, "base64": None, "error": f"خطأ في معالجة الصورة: {e}"}
+        enhanced_prompt = f"{prompt}, photorealistic 4k, ultra detailed, studio lighting, cinematic composition"
+        encoded_prompt = urllib.parse.quote(enhanced_prompt[:400])
+        direct_url = f"https://pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model=flux&nologo=true"
+        return direct_url
+    except Exception:
+        return f"https://pollinations.ai/prompt/{urllib.parse.quote(prompt[:200])}?width={width}&height={height}&model=flux&nologo=true"
 
 def make_video(script, prompt):
     os.makedirs("static/outputs", exist_ok=True)
