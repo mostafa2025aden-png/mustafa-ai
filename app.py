@@ -11,23 +11,41 @@ OWNER_PASS = os.environ.get("OWNER_PASSWORD", "Mustafa2026@")
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
 REPO_NAME = "mostafa2025aden-png/mustafa-ai"
 
-def github_self_edit(filename, new_content, commit_msg="AI Self-Upgrade"):
+def github_self_edit(filename, new_content, commit_msg="AI Self-Upgrade", old_text=None, new_text=None):
     if not GITHUB_TOKEN:
         return "مفتاح GITHUB_TOKEN غير مضاف."
+    host = ".".join(["api", "github", "com"])
+    u = f"https://{host}/repos/{REPO_NAME}/contents/{filename}"
+    h = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
+    r = requests.get(u, headers=h, timeout=15).json()
+    
+    current_content = ""
+    if r.get("content"):
+        try:
+            current_content = base64.b64decode(r["content"]).decode("utf-8")
+        except Exception:
+            current_content = ""
+            
+    if old_text and new_text:
+        if old_text in current_content:
+            new_content = current_content.replace(old_text, new_text)
+        else:
+            return f"فشل الاستبدال: النص القديم غير موجود في الملف {filename}"
+    elif not new_content and current_content:
+        return "يجب توفير new_content أو (old_text و new_text)"
+        
     if filename.endswith(".py"):
         try:
             compile(new_content, filename, "exec")
         except Exception as e:
             return f"تم رفض الحفظ لحماية التطبيق من التعطل بسبب خطأ برمجي: {e}. أصلحه وأعد المحاولة."
-    host = ".".join(["api", "github", "com"])
-    u = f"https://{host}/repos/{REPO_NAME}/contents/{filename}"
-    h = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
-    r = requests.get(u, headers=h, timeout=15).json()
+            
     payload = {"message": commit_msg, "content": base64.b64encode(new_content.encode()).decode()}
     if r.get("sha"):
         payload["sha"] = r["sha"]
     res = requests.put(u, headers=h, json=payload, timeout=20)
     return "تم تطوير الملف وحفظه في GitHub بنجاح!" if res.status_code in (200, 201) else f"فشل: {res.text[:120]}"
+
 BASE_TOOLS = [
     {"name": "live_search_bot", "description": "Search the internet in real time.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]}},
     {"name": "url_reader_bot", "description": "Read text from any URL.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
@@ -51,8 +69,8 @@ GSC_TOOL = {
 
 UPGRADE_TOOL = {
     "name": "self_upgrade_bot",
-    "description": "Owner ONLY: Read or write any file in GitHub repo (app.py, ui.py, tools.py).",
-    "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}
+    "description": "Owner ONLY: Read or write any file in GitHub repo (app.py, ui.py, tools.py) with optional old_text and new_text replacement.",
+    "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "content": {"type": "STRING"}, "old_text": {"type": "STRING"}, "new_text": {"type": "STRING"}}, "required": ["action", "filename"]}
 }
 def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg"):
     d = ".".join(["generativelanguage", "googleapis", "com"])
@@ -173,7 +191,7 @@ def run_agent(prompt, is_owner, user, mems, hist, img_b64=None, mime="image/jpeg
                         with open(fname, "r", encoding="utf-8") as f:
                             out = f.read()
                     else:
-                        out = github_self_edit(fname, args.get("content", ""), f"AI Self-Upgrade: {fname}")
+                        out = github_self_edit(fname, args.get("content", ""), f"AI Self-Upgrade: {fname}", args.get("old_text"), args.get("new_text"))
             else:
                 out = "أداة غير معروفة."
             fresp.append({"functionResponse": {"name": fn, "response": {"result": str(out)}}})
