@@ -148,7 +148,14 @@ def background_worker(job_id, full_msg, u, mems, hist, b64, mime):
 def background_autopost_task(mode_gold=False):
     try:
         if mode_gold:
-            prompt_gold = "استدعي blogger_manager_bot(action='list') ليجد رقم post_id لمقال أسعار الذهب في اليمن (عدن وصنعاء)، ثم ابحث عن أحدث أسعار الذهب اليوم في عدن وصنعاء وعالمياً بالريال اليمني والسعودي والدولار واستدعي blogger_manager_bot(action='update') لتحديث المقال مباشرة."
+            prompt_gold = """
+تعليمات صارمة لوضع الذهب (mode == gold):
+1. ممنوع نهائياً استخدام blogger_manager بنشاط الإنشاء (action='post').
+2. يجب حصرياً استدعاء blogger_manager(action='list') أولاً للبحث والعثور على رقم post_id الخاص بمقال "أسعار الذهب اليوم في اليمن (عدن وصنعاء)".
+3. قم بتصميم صورة احترافية للذهب عبر استدعاء image_studio_bot (مثل: "Professional gold bars and coins market prices Aden and Sanaa Yemen").
+4. اجمع أحدث أسعار الذهب اليوم في عدن وصنعاء (عيار 24، 21، الجنيه الذهب وغيرها) مع التاريخ والهجرة والساعة الحالية.
+5. قم بتحديث نفس المقال القديم حصرياً عبر استدعاء blogger_manager(action='update', post_id='رقم_المقال', content='المحتوى الجديد المتضمن الصورة في أعلى المقال وجدولين احترافيين لعدن وصنعاء').
+"""
             run_agent(prompt_gold, "مصطفى", "", "")
         else:
             posts_list = blogger_manager("list")
