@@ -225,6 +225,14 @@ def auto_post():
             "status": "error",
             "message": str(e)
         }), 500
+@app.route("/update_gold", methods=["GET", "POST"])
+def update_gold():
+    try:
+        p = """ابحث الآن عن أسعار الذهب اليوم في اليمن (عدن بالعملة الجديدة وصنعاء بالعملة القديمة) والأونصة عالمياً بالريال اليمني والسعودي والدولار. ثم استدعِ blogger_manager_bot(action="list") لتجد رقم post_id الخاص بمقال "أسعار الذهب اليوم في اليمن (عدن وصنعاء)"، ثم استدعِ blogger_manager_bot(action="update") لتحديث محتوى نفس المقال بجدولين احترافيين لأسعار عدن وصنعاء مع التاريخ والساعة الحالية ووصف البحث، ثم استدعِ gsc_inspector لطلب فهرسة الرابط فوراً."""
+        res, media = run_agent(p, "مصطفى", "", "")
+        return jsonify({"status": "success", "result": res, "media": media})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
 
 @app.route("/chat", methods=["POST"])
 def chat():
