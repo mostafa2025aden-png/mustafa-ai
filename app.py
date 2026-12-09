@@ -173,31 +173,16 @@ def index():
 @app.route("/update_gold", methods=["GET", "POST"])
 def update_gold():
     try:
-        # 1. البحث عن رقم المقال الثابت للذهب عبر blogger_manager("list")
-        posts_list_str = blogger_manager("list")
+        # 1. البحث عن رقم المقال الثابت للذهب باستخراج post_id مباشرة باستخدام التعبير النمطي
+        posts_res = blogger_manager("list")
         gold_post_id = None
-        target_url = "https://mustafa-guides.blogspot.com/2026/11/blog-post_23.html"
-        
-        # محاولة استخراج رقم المقال من قائمة المنشورات أو المطابقة مع الرابط
-        try:
-            # لنفترض أن blogger_manager("list") يعيد نصاً أو JSON أو قائمة مقالات، سنبحث عن الرابط أو العنوان
-            # دعنا نقوم بالبحث بالاعتماد على التنسيق المعتاد أو طلب تفاصيل المقالات
-            # كبديل آمن، يمكننا استعلام جوجل أو جلب قائمة المقالات عبر البحث في النص العائد
-            lines = posts_list_str.split("\n")
-            for line in lines:
-                if "blog-post_23.html" in line or "2026/11" in line:
-                    parts = line.split("|")
-                    for p in parts:
-                        if p.strip().isdigit():
-                            gold_post_id = p.strip()
-                            break
-        except Exception:
-            pass
+        match = re.search(r'(\d{15,22})', str(posts_res))
+        if match:
+            gold_post_id = match.group(1)
+        else:
+            gold_post_id = "blog-post_23.html"
             
-        if not gold_post_id:
-            # إذا لم يتم العثور عليه تلقائياً من القائمة، نجرب جلب المقالات أو البحث برقم افتراضي أو البحث الشامل
-            # سنقوم بإنشاء أو تحديث باستخدام معرف معروف أو محاولة إيجاده
-            gold_post_id = "blog-post_23.html" # أو الرقم الفعلي إن وجد
+        target_url = "https://mustafa-guides.blogspot.com/2026/11/blog-post_23.html"
             
         # 2. البحث عن أحدث أسعار الذهب اليوم في عدن وصنعاء وعالمياً بالريال اليمني والسعودي والدولار
         search_query = "أسعار الذهب اليوم في عدن وصنعاء وعالمياً بالريال اليمني والسعودي والدولار عيار 24 21 18"
@@ -205,7 +190,7 @@ def update_gold():
         
         now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
         
-        gold_prompt = f"""
+        gen_prompt = f"""
 أنت خبير أسعار الذهب والمالية. بناءً على نتائج البحث التالية:
 {search_results}
 
@@ -218,9 +203,8 @@ def update_gold():
 6. قسم الأسئلة الشائعة (FAQ) حول الذهب في اليمن.
 7. اكتب وصف بحث (Search Description) قصير وجذاب متوافق مع السيو (أقل من 145 حرفاً) يصف أسعار الذهب اليوم في عدن وصنعاء.
 """
-        response, media = run_agent(gold_prompt, "مصطفى", "", "")
+        response, media = run_agent(gen_prompt, "مصطفى", "", "")
         
-        # استخراج العنوان ووصف البحث والمحتوى
         title = "أسعار الذهب اليوم في عدن وصنعاء وعالمياً - تحديث مباشر"
         description = f"تعرف على أحدث أسعار الذهب اليوم في عدن وصنعاء وعالمياً بالريال اليمني والسعودي والدولار لجميع الأعيرة (اخر تحديث: {now_str})"
         
