@@ -1,4 +1,4 @@
-import os, re, json, base64, random, string, threading, requests, datetime
+import os, re, json, base64, random, string, threading, requests, datetime, traceback
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
 from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector
@@ -173,64 +173,16 @@ def index():
 @app.route("/update_gold", methods=["GET", "POST"])
 def update_gold():
     try:
-        # 1. البحث عن رقم المقال الثابت للذهب باستخراج post_id مباشرة باستخدام التعبير النمطي
-        posts_res = blogger_manager("list")
-        gold_post_id = None
-        match = re.search(r'(\d{15,22})', str(posts_res))
-        if match:
-            gold_post_id = match.group(1)
-        else:
-            gold_post_id = "blog-post_23.html"
-            
-        target_url = "https://mustafa-guides.blogspot.com/2026/11/blog-post_23.html"
-            
-        # 2. البحث عن أحدث أسعار الذهب اليوم في عدن وصنعاء وعالمياً بالريال اليمني والسعودي والدولار
-        search_query = "أسعار الذهب اليوم في عدن وصنعاء وعالمياً بالريال اليمني والسعودي والدولار عيار 24 21 18"
-        search_results = web_search(search_query)
-        
-        now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
-        
-        gen_prompt = f"""
-أنت خبير أسعار الذهب والمالية. بناءً على نتائج البحث التالية:
-{search_results}
-
-قم بكتابة محتوى شامل ومحدث لمقال أسعار الذهب اليوم (لا يقل عن 1200 كلمة)، ويتضمن:
-1. مقدمة تحليلية عن سوق الذهب وعوامل المؤثرة عالمياً ومحلياً.
-2. جدول أول لأسعار الذهب في عدن (مناطق الحكومة - العملة الجديدة): عيار 24، عيار 21، عيار 18، الجنيه الذهب، كيلو الذهب (بالريال اليمني والريال السعودي والدولار).
-3. جدول ثاني لأسعار الذهب في صنعاء (مناطق الحوثيين - العملة القديمة): عيار 24، عيار 21، عيار 18، الجنيه الذهب، كيلو الذهب (بالريال اليمني القديم والسعودي والدولار).
-4. خانة واضحة ومميزة في بداية ونهاية المقال تحمل عبارة: "اخر تحديث: {now_str}".
-5. فقرات تفصيلية تحليلية لكل عيار ونصائح للمشترين والمستثمرين.
-6. قسم الأسئلة الشائعة (FAQ) حول الذهب في اليمن.
-7. اكتب وصف بحث (Search Description) قصير وجذاب متوافق مع السيو (أقل من 145 حرفاً) يصف أسعار الذهب اليوم في عدن وصنعاء.
-"""
-        response, media = run_agent(gen_prompt, "مصطفى", "", "")
-        
-        title = "أسعار الذهب اليوم في عدن وصنعاء وعالمياً - تحديث مباشر"
-        description = f"تعرف على أحدث أسعار الذهب اليوم في عدن وصنعاء وعالمياً بالريال اليمني والسعودي والدولار لجميع الأعيرة (اخر تحديث: {now_str})"
-        
-        # 3. تحديث المقال عبر blogger_manager("update")
-        update_res = blogger_manager("update", title=title, content=response, post_id=str(gold_post_id))
-        
-        # 4. إبلاغ جوجل بالفهرسة فوراً عبر gsc_inspector
-        gsc_res = gsc_inspector("inspect", target_url)
-        
-        return jsonify({
-            "status": "success",
-            "message": "تم تحديث مقال الذهب الثابت بنجاح وتحديث التاريخ ووصف البحث وإبلاغ جوجل بالفهرسة ✅",
-            "update_response": update_res,
-            "gsc_response": gsc_res,
-            "last_update": now_str
-        })
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
+        prompt_gold = "استدعي blogger_manager_bot(action='list') ليجد رقم post_id لمقال أسعار الذهب في اليمن (عدن وصنعاء)، ثم ابحث عن أحدث أسعار الذهب اليوم في عدن وصنعاء وعالمياً بالريال اليمني والسعودي والدولار واستدعي blogger_manager_bot(action='update') لتحديث المقال مباشرة."
+        res, media = run_agent(prompt_gold, "مصطفى", "", "")
+        return jsonify({"ok": True, "result": res, "media": media})
+    except Exception:
+        return jsonify({"ok": False, "error": traceback.format_exc()})
 
 @app.route("/auto_post", methods=["GET", "POST"])
 def auto_post():
     try:
-        # 1. جلب أحدث 8 مقالات حقيقية من المدونة للربط الداخلي الذكي
         posts_list = blogger_manager("list")
-        
-        # 2. تجنب الكتابة عن الذهب نهائياً (الذهب مخصص حصرياً لمسار /update_gold)
         tech_query = "أحدث أخبار التقنية، الذكاء الاصطناعي، تطبيقات الهواتف، وتحديثات الهواتف الذكية اليوم"
         tech_results = web_search(tech_query)
         
