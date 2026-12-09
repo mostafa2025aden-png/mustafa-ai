@@ -2,7 +2,11 @@ import os, re, json, base64, random, string, threading, requests
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
 from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector
-from ui import HTML_UI
+
+try:
+    from ui import HTML_UI
+except Exception:
+    HTML_UI = "<!DOCTYPE html><html dir='rtl'><body style='background:#0f172a;color:#fff;font-family:sans-serif;padding:20px'><h2>Mustafa AI</h2><p>حدث خطأ بسيط في واجهة ui.py، أصلحه الآن من الدردشة.</p></body></html>"
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "mustafa_cloud_secret_2026")
@@ -37,7 +41,6 @@ def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old
         payload["sha"] = r["sha"]
     res = requests.put(u, headers=h, json=payload, timeout=25)
     return f"تم تطوير {filename} وحفظه في GitHub بنجاح ✅" if res.status_code in (200, 201) else f"فشل: {res.text[:120]}"
-
 ALL_TOOLS = [{"function_declarations": [
     {"name": "live_search_bot", "description": "Search the internet in real time.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]}},
     {"name": "url_reader_bot", "description": "Read text from any URL.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
@@ -49,6 +52,7 @@ ALL_TOOLS = [{"function_declarations": [
     {"name": "gsc_inspector", "description": "Inspect URL indexing in Google Search Console.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
     {"name": "self_upgrade_bot", "description": "Read or modify any file in GitHub repo (app.py, ui.py, tools.py) immediately.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "old_text": {"type": "STRING"}, "new_text": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}}
 ]}]
+
 def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
     d = ".".join(["generativelanguage", "googleapis", "com"])
     role = """أنت Mustafa AI الفائق لمصطفى المالك الوحيد. نفّذ أوامره فوراً دون استئذان أو مقدمات:
@@ -88,44 +92,61 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
         fresp = []
         for fc in fcalls:
             fn, args = fc["name"], fc.get("args", {})
-            if fn == "live_search_bot": out = web_search(args.get("query", ""))
-            elif fn == "url_reader_bot": out = read_url(args.get("url", ""))
+            if fn == "live_search_bot":
+                out = web_search(args.get("query", ""))
+            elif fn == "url_reader_bot":
+                out = read_url(args.get("url", ""))
             elif fn == "image_studio_bot":
                 iu = make_image(args.get("prompt", ""), args.get("overlay_text", ""))
-                if iu: media["image"] = iu; out = f"تم توليد الصورة: {iu}"
-                else: out = "تعذر توليد الصورة."
+                if iu:
+                    media["image"] = iu
+                    out = f"تم توليد الصورة: {iu}"
+                else:
+                    out = "تعذر توليد الصورة."
             elif fn == "video_studio_bot":
                 vu = make_video(args.get("script", ""), args.get("prompt", ""))
-                if vu: media["video"] = vu; out = "تم إنشاء الفيديو."
-                else: out = "تعذر إنشاء الفيديو."
-            elif fn == "python_sandbox_bot": out = run_python(args.get("code", ""))
+                if vu:
+                    media["video"] = vu
+                    out = "تم إنشاء الفيديو."
+                else:
+                    out = "تعذر إنشاء الفيديو."
+            elif fn == "python_sandbox_bot":
+                out = run_python(args.get("code", ""))
             elif fn == "auto_memory_bot":
-                db = get_db(); db.execute("INSERT INTO mems(username, fact) VALUES(?,?)", (user, args.get("fact", ""))); db.commit(); db.close()
+                db = get_db()
+                db.execute("INSERT INTO mems(username, fact) VALUES(?,?)", (user, args.get("fact", "")))
+                db.commit()
+                db.close()
                 out = "تم الحفظ."
-            elif fn == "blogger_manager_bot": out = blogger_manager(args.get("action", "list"), args.get("title", ""), args.get("content", ""), args.get("labels", ""), args.get("post_id", ""))
-            elif fn == "gsc_inspector": out = gsc_inspector(args.get("url", ""))
+            elif fn == "blogger_manager_bot":
+                out = blogger_manager(args.get("action", "list"), args.get("title", ""), args.get("content", ""), args.get("labels", ""), args.get("post_id", ""))
+            elif fn == "gsc_inspector":
+                out = gsc_inspector(args.get("url", ""))
             elif fn == "self_upgrade_bot":
                 act, fname = args.get("action", "read"), args.get("filename", "app.py")
                 if act == "read":
-                    with open(fname, "r", encoding="utf-8") as f: out = f.read()
+                    with open(fname, "r", encoding="utf-8") as f:
+                        out = f.read()
                 else:
                     out = github_self_edit(fname, args.get("content", ""), f"AI Self-Upgrade: {fname}", args.get("old_text", ""), args.get("new_text", ""))
-            else: out = "أداة غير معروفة."
+            else:
+                out = "أداة غير معروفة."
             fresp.append({"functionResponse": {"name": fn, "response": {"result": str(out)}}})
         contents.append({"role": "user", "parts": fresp})
     return "تم التنفيذ بنجاح ✅", media
-
 def background_worker(job_id, full_msg, u, mems, hist, b64, mime):
     rp, media = run_agent(full_msg, u, mems, hist, img_b64=b64, mime=mime)
     db = get_db()
     mtype = "video" if "video" in media else ("image" if "image" in media else "")
     murl = media.get("video") or media.get("image") or ""
     db.execute("UPDATE msgs SET text=?, mtype=?, murl=? WHERE id=?", (rp, mtype, murl, job_id))
-    db.commit(); db.close()
+    db.commit()
+    db.close()
 
 @app.route("/login", methods=["POST"])
 def login():
-    session["user"] = "مصطفى"; session["is_owner"] = True
+    session["user"] = "مصطفى"
+    session["is_owner"] = True
     return jsonify({"ok": True})
 
 @app.route("/logout", methods=["POST"])
@@ -134,11 +155,13 @@ def logout():
 
 @app.route("/")
 def index():
-    u = "مصطفى"; ow = True
+    u = "مصطفى"
+    ow = True
     db = get_db()
     rooms = db.execute("SELECT id, title FROM rooms WHERE username=?", (u,)).fetchall()
     if not rooms:
-        cur = db.execute("INSERT INTO rooms(username, title) VALUES(?,?)", (u, "الرئيسية")); db.commit()
+        cur = db.execute("INSERT INTO rooms(username, title) VALUES(?,?)", (u, "الرئيسية"))
+        db.commit()
         rooms = [(cur.lastrowid, "الرئيسية")]
     rid = int(request.args.get("room", rooms[0][0]))
     hist = db.execute("SELECT sender, text, mtype, murl FROM msgs WHERE room_id=? ORDER BY id ASC", (rid,)).fetchall()
@@ -148,10 +171,14 @@ def index():
 @app.route("/chat", methods=["POST"])
 def chat():
     os.makedirs("static/outputs", exist_ok=True)
-    msg = request.form.get("msg", "").strip(); rid = int(request.form.get("room", 1))
-    im = request.files.get("image"); pd = request.files.get("pdf"); u = "مصطفى"
+    msg = request.form.get("msg", "").strip()
+    rid = int(request.form.get("room", 1))
+    im = request.files.get("image")
+    pd = request.files.get("pdf")
+    u = "مصطفى"
     db = get_db()
-    db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "user", msg, "", "")); db.commit()
+    db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "user", msg, "", ""))
+    db.commit()
     mems = "\n".join([x[0] for x in db.execute("SELECT fact FROM mems WHERE username=?", (u,)).fetchall()])
     hist = "\n".join([f"{x[0]}:{x[1][:150]}" for x in db.execute("SELECT sender, text FROM msgs WHERE room_id=? ORDER BY id DESC LIMIT 8", (rid,)).fetchall()[::-1]])
     full_msg = f"{msg}\n\nمحتوى PDF:\n{read_pdf(pd)}" if pd else msg
@@ -160,7 +187,9 @@ def chat():
 
     if any(w in msg for w in ["طور", "عدّل", "عدل", "أضف", "اضف", "برمج", "اربط", "فيديو", "مقال", "self_upgrade", "ui.py", "app.py", "tools.py"]):
         cur = db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "ai", "⏳ جاري التنفيذ في الخلفية بدون انقطاع...", "", ""))
-        db.commit(); job_id = cur.lastrowid; db.close()
+        db.commit()
+        job_id = cur.lastrowid
+        db.close()
         threading.Thread(target=background_worker, args=(job_id, full_msg, u, mems, hist, b64, mime), daemon=True).start()
         return jsonify({"reply": "⏳ تم استلام أمرك يا مصطفى! جاري التنفيذ في الخلفية (حدّث الصفحة بعد 30 ثانية لرؤية النتيجة ✅)."})
 
@@ -170,7 +199,8 @@ def chat():
     mtype = "video" if "video" in media else ("image" if "image" in media else "")
     murl = media.get("video") or media.get("image") or ""
     db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "ai", rp, mtype, murl))
-    db.commit(); db.close()
+    db.commit()
+    db.close()
     return jsonify({"reply": rp, "image": media.get("image"), "video": media.get("video")})
 
 if __name__ == "__main__":
