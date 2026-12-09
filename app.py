@@ -172,13 +172,14 @@ def index():
 
 @app.route("/auto_post", methods=["GET", "POST"])
 def auto_post():
-    gold_query = "أسعار الذهب اليوم في عدن وصنعاء بالريال اليمني والسعودي"
-    tech_query = "أحدث أخبار التقنية وتحديثات واتساب وهواتف سامسونج اليوم"
-    
-    gold_results = web_search(gold_query)
-    tech_results = web_search(tech_query)
-    
-    prompt = f"""
+    try:
+        gold_query = "أسعار الذهب اليوم في عدن وصنعاء بالريال اليمني والسعودي"
+        tech_query = "أحدث أخبار التقنية وتحديثات واتساب وهواتف سامسونج اليوم"
+        
+        gold_results = web_search(gold_query)
+        tech_results = web_search(tech_query)
+        
+        gen_prompt = f"""
 أنت كاتب مقالات مدونة احترافي ومدير محتوى لمدونة مصطفى.
 قم ببحث وتقييم النتائج التالية واختيار الموضوع الأهم والأكثر بحثاً اليوم (إما أسعار الذهب أو أخبار التقنية/واتساب/سامسونج):
 
@@ -198,13 +199,19 @@ def auto_post():
    - زر انضمام إلى قناة واتساب
 3. انشر المقال تلقائياً على Google Blogger باستخدام أداة blogger_manager_bot مع تصنيف (labels) مناسب وعنوان جذّاب جداً.
 """
-    
-    response, media = run_agent(prompt, "مصطفى", "نشر تلقائي للمقالات الأهم", "العمليات التلقائية")
-    return jsonify({
-        "status": "success",
-        "result": response,
-        "media": media
-    })
+        
+        response, media = run_agent(gen_prompt, "مصطفى", "", "")
+        return jsonify({
+            "status": "success",
+            "result": response,
+            "media": media
+        })
+    except Exception as e:
+        print(f"Error in /auto_post: {e}")
+        return jsonify({
+            "status": "error",
+            "message": str(e)
+        }), 500
 
 @app.route("/chat", methods=["POST"])
 def chat():
