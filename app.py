@@ -145,6 +145,34 @@ def background_worker(job_id, full_msg, u, mems, hist, b64, mime):
     db.commit()
     db.close()
 
+def background_autopost_task(mode_gold=False):
+    try:
+        if mode_gold:
+            prompt_gold = "استدعي blogger_manager_bot(action='list') ليجد رقم post_id لمقال أسعار الذهب في اليمن (عدن وصنعاء)، ثم ابحث عن أحدث أسعار الذهب اليوم في عدن وصنعاء وعالمياً بالريال اليمني والسعودي والدولار واستدعي blogger_manager_bot(action='update') لتحديث المقال مباشرة."
+            run_agent(prompt_gold, "مصطفى", "", "")
+        else:
+            posts_list = blogger_manager("list")
+            tech_query = "أحدث أخبار التقنية، الذكاء الاصطناعي، تطبيقات الهواتف، وتحديثات الهواتف الذكية اليوم"
+            tech_results = web_search(tech_query)
+            gen_prompt = f"""
+أنت كاتب مقالات تقنية وعامة محترف وخبير SEO لمدونة مصطفى. 
+ملاحظة هامة جداً: تجنب الكتابة عن الذهب نهائياً. ركز حصرياً على مواضيع التقنية، الهواتف، الذكاء الاصطناعي، أو نصائح عامة مشوقة.
+قائمة أحدث المقالات السابقة:
+{posts_list[:1500]}
+نتائج البحث التقني والترند الحالي:
+{tech_results[:1200]}
+المطلوب:
+1. صمّم صورة بارزة جذابة عبر image_studio_bot.
+2. اكتب مقالاً تقنياً طويلاً وشاملاً لا يقل عن 1200 كلمة بأسلوب بشري مشوق مع عناوين (H2) و (H3) وقسم الأسئلة الشائعة (FAQ).
+3. قم بتضمين روابط داخلية ذكية للمقالات السابقة.
+4. اكتب وصف بحث (Meta Description) قوي لا يتجاوز 145 حرفاً.
+5. انشر المقال في Blogger عبر blogger_manager_bot.
+6. استدعِ أداة gsc_inspector لفحص رابط المقال الجديد.
+"""
+            run_agent(gen_prompt, "مصطفى", "", "")
+    except Exception as e:
+        print(f"Background auto_post error: {e}")
+
 @app.route("/login", methods=["POST"])
 def login():
     session["user"] = "مصطفى"
@@ -172,59 +200,14 @@ def index():
 
 @app.route("/update_gold", methods=["GET", "POST"])
 def update_gold():
-    try:
-        prompt_gold = "استدعي blogger_manager_bot(action='list') ليجد رقم post_id لمقال أسعار الذهب في اليمن (عدن وصنعاء)، ثم ابحث عن أحدث أسعار الذهب اليوم في عدن وصنعاء وعالمياً بالريال اليمني والسعودي والدولار واستدعي blogger_manager_bot(action='update') لتحديث المقال مباشرة."
-        res, media = run_agent(prompt_gold, "مصطفى", "", "")
-        return jsonify({"ok": True, "result": res, "media": media})
-    except Exception:
-        return jsonify({"ok": False, "error": traceback.format_exc()})
+    threading.Thread(target=background_autopost_task, args=(True,), daemon=True).start()
+    return jsonify({"status": "started", "message": "جاري التنفيذ في الخلفية بدون انقطاع"})
 
 @app.route("/auto_post", methods=["GET", "POST"])
 def auto_post():
-    if request.args.get("mode") == "gold":
-        try:
-            prompt_gold = "استدعي blogger_manager_bot(action='list') ليجد رقم post_id لمقال أسعار الذهب في اليمن (عدن وصنعاء)، ثم ابحث عن أحدث أسعار الذهب اليوم في عدن وصنعاء وعالمياً بالريال اليمني والسعودي والدولار واستدعي blogger_manager_bot(action='update') لتحديث المقال مباشرة."
-            res, media = run_agent(prompt_gold, "مصطفى", "", "")
-            return jsonify({"status": "success", "result": res, "media": media})
-        except Exception as e:
-            return jsonify({"status": "error", "message": str(e)}), 500
-
-    try:
-        posts_list = blogger_manager("list")
-        tech_query = "أحدث أخبار التقنية، الذكاء الاصطناعي، تطبيقات الهواتف، وتحديثات الهواتف الذكية اليوم"
-        tech_results = web_search(tech_query)
-        
-        gen_prompt = f"""
-أنت كاتب مقالات تقنية وعامة محترف وخبير SEO لمدونة مصطفى. 
-ملاحظة هامة جداً: تجنب الكتابة عن الذهب نهائياً (موضوع الذهب مخصص لمسار آخر). ركز حصرياً على مواضيع التقنية، الهواتف، الذكاء الاصطناعي، أو نصائح عامة مشوقة.
-
-إليك قائمة أحدث المقالات السابقة في المدونة للربط الداخلي الذكي ضمن المقال الجديد:
-{posts_list[:1500]}
-
-نتائج البحث التقني والترند الحالي:
-{tech_results[:1200]}
-
-المطلوب بدقة:
-1. صمّم صورة بارزة جذابة عبر image_studio_bot.
-2. اكتب مقالاً تقنياً طويلاً وشاملاً لا يقل عن 1200 كلمة بأسلوب بشري مشوق وجذاب، مقسماً بدقة باستخدام عناوين رئيسية (H2) وعناوين فرعية (H3)، مع قوائم نقطية، خطوات مفصلة، وقسم الأسئلة الشائعة (FAQ).
-3. قم بتضمين روابط داخلية ذكية وطبيعية لبعض المقالات السابقة من القائمة المذكورة أعلاه لتعزيز السيو والربط الداخلي.
-4. اكتب وصف بحث (Search Description / Meta Description) قوي وجذاب متوافق مع خوارزميات السيو على ألا يتجاوز 145 حرفاً تماماً.
-5. انشر المقال في Blogger باستخدام blogger_manager_bot مع وضع وصف البحث والعنوان والتصنيفات بدقة.
-6. استدعِ أداة gsc_inspector تلقائياً لرابط المقال الجديد فور نشره لفحصه وإبلاغ جوجل فوراً.
-"""
-        
-        response, media = run_agent(gen_prompt, "مصطفى", "", "")
-        return jsonify({
-            "status": "success",
-            "result": response,
-            "media": media
-        })
-    except Exception as e:
-        print(f"Error in /auto_post: {e}")
-        return jsonify({
-            "status": "error",
-            "message": str(e)
-        }), 500
+    mode_gold = (request.args.get("mode") == "gold")
+    threading.Thread(target=background_autopost_task, args=(mode_gold,), daemon=True).start()
+    return jsonify({"status": "started", "message": "جاري التنفيذ في الخلفية بدون انقطاع"})
 
 @app.route("/chat", methods=["POST"])
 def chat():
