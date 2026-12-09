@@ -181,6 +181,14 @@ def update_gold():
 
 @app.route("/auto_post", methods=["GET", "POST"])
 def auto_post():
+    if request.args.get("type") == "gold":
+        try:
+            prompt_gold = "استدعي blogger_manager_bot(action='list') ليجد رقم post_id لمقال أسعار الذهب في اليمن (عدن وصنعاء)، ثم ابحث عن أحدث أسعار الذهب اليوم في عدن وصنعاء وعالمياً بالريال اليمني والسعودي والدولار واستدعي blogger_manager_bot(action='update') لتحديث المقال مباشرة."
+            res, media = run_agent(prompt_gold, "مصطفى", "", "")
+            return jsonify({"status": "success", "result": res, "media": media})
+        except Exception as e:
+            return jsonify({"status": "error", "message": str(e)}), 500
+
     try:
         posts_list = blogger_manager("list")
         tech_query = "أحدث أخبار التقنية، الذكاء الاصطناعي، تطبيقات الهواتف، وتحديثات الهواتف الذكية اليوم"
