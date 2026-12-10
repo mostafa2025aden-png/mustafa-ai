@@ -282,14 +282,29 @@ def chat():
     im = request.files.get("image")
     pd = request.files.get("pdf")
     u = "مصطفى"
+    
+    user_img_url = ""
+    b64 = None
+    mime = "image/jpeg"
+    
+    if im:
+        file_ext = os.path.splitext(im.filename)[1] or ".jpg"
+        unique_name = f"user_img_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}_{''.join(random.choices(string.ascii_lowercase + string.digits, k=6))}{file_ext}"
+        save_path = os.path.join("static/outputs", unique_name)
+        im.save(save_path)
+        user_img_url = f"/static/outputs/{unique_name}"
+        
+        im.seek(0)
+        b64 = base64.b64encode(im.read()).decode()
+        mime = im.mimetype or "image/jpeg"
+
     db = get_db()
-    db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "user", msg, "", ""))
+    db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "user", msg, "image" if user_img_url else "", user_img_url))
     db.commit()
+    
     mems = "\n".join([x[0] for x in db.execute("SELECT fact FROM mems WHERE username=?", (u,)).fetchall()])
     hist = "\n".join([f"{x[0]}:{x[1][:150]}" for x in db.execute("SELECT sender, text FROM msgs WHERE room_id=? ORDER BY id DESC LIMIT 8", (rid,)).fetchall()[::-1]])
     full_msg = f"{msg}\n\nمحتوى PDF:\n{read_pdf(pd)}" if pd else msg
-    b64 = base64.b64encode(im.read()).decode() if im else None
-    mime = im.mimetype if im else "image/jpeg"
 
     if "[VOICE_CALL]" in msg:
         db.close()
