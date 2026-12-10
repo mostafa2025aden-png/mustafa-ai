@@ -312,13 +312,19 @@ def chat():
 
     db.close()
     rp, media = run_agent(full_msg, u, mems, hist, img_b64=b64, mime=mime)
+    
+    audio_url = ""
+    if "[VOICE_CALL]" in msg:
+        clean_rp = re.sub(r'[*_#`~>\[\]()]+', '', rp).strip()
+        audio_url = make_tts(clean_rp[:300]) if clean_rp else ""
+
     db = get_db()
-    mtype = "video" if "video" in media else ("image" if "image" in media else "")
-    murl = media.get("video") or media.get("image") or ""
+    mtype = "video" if "video" in media else ("image" if "image" in media else ("audio" if audio_url else ""))
+    murl = media.get("video") or media.get("image") or audio_url or ""
     db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "ai", rp, mtype, murl))
     db.commit()
     db.close()
-    return jsonify({"reply": rp, "image": media.get("image"), "video": media.get("video")})
+    return jsonify({"reply": rp, "audio": audio_url, "image": media.get("image"), "video": media.get("video")})
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
