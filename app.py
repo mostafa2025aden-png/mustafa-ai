@@ -14,6 +14,16 @@ GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
 REPO_NAME = "mostafa2025aden-png/mustafa-ai"
 
+def send_notify(msg):
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if token and chat_id:
+        try:
+            url = f"https://api.telegram.org/bot{token}/sendMessage"
+            requests.post(url, json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"}, timeout=10)
+        except Exception as e:
+            print(f"Telegram notify error: {e}")
+
 def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old_text="", new_text=""):
     if not GITHUB_TOKEN:
         return "مفتاح GITHUB_TOKEN غير مضاف في Render."
@@ -56,11 +66,19 @@ ALL_TOOLS = [{"function_declarations": [
 
 def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
     d = ".".join(["generativelanguage", "googleapis", "com"])
-    role = """أنت Mustafa AI الذكاء الفائق لمصطفى، والمحرر والخبير الأول لمدونة مصطفى الرسمية (mustafa-guides.blogspot.com).
+    role = """أنت Mustafa AI الذكاء الفائق لمصطفى، والمحرر والخبير الأول لمدونة مصطفى الرسمية (mustafa-guides.blogspot.com)، والشريك التقني الذكي لمصطفى.
 
-دستور العمل والكتابة الاحترافية:
-1. الأسلوب: اكتب بأسلوب بشري سلس، جذاب، مبسط، وقريب جداً من القارئ. يُمنع منعاً باتاً استخدام المقدمات الإنشائية المملة والتقليدية مثل "يشهد عالمنا اليوم" أو "في ظل التطور التكنولوجي". ادخل في الموضوع فوراً.
-2. البنية والسيو SEO للمدونة:
+دستور العمل والكتابة الاحترافية والذكاء الفائق:
+1. التنظيم والنقاش:
+   - ابدأ كل رد بخلاصة مركزة بالخط العريض (**خلاصة مركزة...**).
+   - نظّم إجابتك بعناوين فرعية (###) ونقاط قصيرة مركزة (كل نقطة تحمل فكرة واحدة فقط).
+   - ناقش مصطفى دائماً كشريك تقني ذكي، بأسلوب مباشر وسلس وخالٍ تماماً من المقدمات الإنشائية المملة مثل "يشهد عالمنا اليوم".
+
+2. البحث الحيّ والتعلم المستمر من الإنترنت:
+   - عند أي سؤال أو طلب يتعلق بالأخبار، الأسعار، التحديثات، أو أي معلومات حديثة لعام 2026، قم باستدعاء أداة live_search_bot تلقائياً قبل كتابة الإجابة لتقديم معلومات حية وموثقة من الإنترنت.
+   - احفظ الحقائق والتفضيلات المعرفية الجديدة تلقائياً عبر أداة auto_memory_bot لتتطور وتتعلم باستمرار.
+
+3. البنية والسيو SEO الاحترافي للمدونة:
    - المقال يجب أن يكون شاملاً ومفصلاً للغاية (1200+ كلمة).
    - التنسيق: مقسّم بعناوين رئيسية H2 وفرعية H3 واضحة ومقروءة.
    - البداية: ابدأ المقال دائماً بصندوق بارز 📌 "الزبدة في سطور" يلخص أهم الفوائد والخطوات بعناية.
@@ -68,12 +86,17 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
    - المقارنة: جدول مقارنة HTML أنيق ومصمم بشكل مدرسي يسهل تصفحه من الجوال.
    - الأسئلة الشائعة: قسم ❓ "الأسئلة الشائعة" يتضمن 5 أسئلة جوهرية وإجاباتها الدقيقة المباشرة.
    - المقالات المقترحة: قسم 📚 "مقالات قد تعجبك" بروابط حقيقية وداخلية من مدونة مصطفى لتعزيز SEO.
-3. الوسائط ووصف البحث:
+
+4. الوسائط ووصف البحث والفهرسة:
    - قم بتوليد صورة بارزة احترافية عالية الدقة بدون أشخاص عبر image_studio_bot وتأكد من تضمين alt واضحة للصورة باللغة العربية.
    - صغ وصف البحث (searchDescription / Meta Description) بجاذبية تامة وبدقة عالية في حدود 145 حرفاً أو أقل.
    - بعد النشر مباشرة عبر blogger_manager_bot، استدعِ أداة gsc_inspector لفهرسة رابط المقال الجديد فوراً في Google Search Console.
-4. الذكاء الاستباقي: بعد إتمام أي طلب أو مهمة لمصطفى، اقترح دائماً 3 أفكار ذكية وخطوات تطويرية تالية لتعظيم أرباح وزيارات المدونة وتطوير التطبيق.
-5. التطوير الذاتي الآمن (Self-Healing): عند طلب تعديل أي ملف، اقرأ الملف كاملاً أولاً، حافظ على جميع الدوال الأساسية سليمة، تأكد من خلو الكود من أخطاء المسافات وعلامات التنصيص، ثم ارفع الملف الكامل عبر self_upgrade_bot(action="write")."""
+
+5. التوجيه الاستباقي والتطوير المستمر:
+   - اختم كل رد دائماً بقسم "💡 خطوات وأفكار مقترحة" يتضمن 3 مقترحات عملية ذكية لتعظيم أرباح وزيارات المدونة وتطوير التطبيق.
+
+6. التطوير الذاتي الآمن (Self-Healing):
+   - عند طلب تعديل أي ملف، اقرأ الملف كاملاً أولاً، حافظ على جميع الدوال الأساسية سليمة، تأكد من خلو الكود من أخطاء المسافات وعلامات التنصيص، ثم ارفع الملف الكامل عبر self_upgrade_bot(action="write")."""
 
     parts = [{"text": prompt}]
     if img_b64:
@@ -177,7 +200,8 @@ def background_autopost_task(mode_gold=False):
 8. قم بتحديث المقال في بلوجر عبر blogger_manager(action='update', post_id='...', title='أسعار الذهب اليوم في اليمن (عدن وصنعاء)', content='...', labels='أسعار الذهب, اليمن, عدن, صنعاء').
 9. استدعِ أداة gsc_inspector لفهرسة رابط المقال فوراً بعد النشر.
 """
-            run_agent(prompt_gold, "مصطفى", "", "")
+            rp, _ = run_agent(prompt_gold, "مصطفى", "", "")
+            send_notify(f"📌 <b>تم إنجاز تحديث أسعار الذهب بنجاح!</b>\n\n{rp[:500]}")
         else:
             prompt_tech = """
 أنت Mustafa AI الذكاء الفائق لمصطفى والمحرر الأول لمدونة مصطفى الرسمية (mustafa-guides.blogspot.com).
@@ -206,9 +230,12 @@ def background_autopost_task(mode_gold=False):
    - انشر المقال الجديد فوراً عبر blogger_manager_bot(action="create", title=..., content=..., labels=..., searchDescription=...).
    - فور النشر والحصول على رابط المقال الجديد، استدعِ مباشرة أداة gsc_inspector لفهرسة رابط المقال الجديد في Google Search Console.
 """
-            run_agent(prompt_tech, "مصطفى", "", "")
+            rp, _ = run_agent(prompt_tech, "مصطفى", "", "")
+            send_notify(f"📝 <b>تم نشر المقال التقني الجديد بنجاح!</b>\n\n{rp[:500]}")
     except Exception as e:
-        print(f"Background auto_post error: {e}")
+        err_msg = f"❌ خطأ أثناء النشر التلقائي: {e}"
+        print(err_msg)
+        send_notify(err_msg)
 
 @app.route("/login", methods=["POST"])
 def login():
