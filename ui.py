@@ -1,0 +1,173 @@
+HTML_UI = r"""<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Mustafa AI - الذكاء الفائق</title>
+<style>
+:root{--bg-app:#090d16;--bg-sidebar:#0e1626;--bg-card:#141f36;--border-color:#1e293b;--text-main:#f1f5f9;--text-muted:#94a3b8;--accent:#38bdf8;--user-bg:#0284c7;--ai-bg:#141f36}
+*{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,sans-serif}
+html,body{max-width:100vw;overflow-x:hidden;background:var(--bg-app);color:var(--text-main);height:100dvh;display:flex;flex-direction:column}
+header{background:var(--bg-sidebar);border-bottom:1px solid var(--border-color);padding:10px 14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;z-index:10}
+.h-title{font-size:17px;font-weight:800;color:#fff;display:flex;align-items:center;gap:6px}
+.badge{background:#0284c7;color:#fff;font-size:11px;padding:2px 9px;border-radius:99px;font-weight:bold}
+.btn-top{background:var(--bg-card);color:var(--accent);border:1px solid var(--border-color);padding:6px 10px;border-radius:10px;font-size:12px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:5px}
+#sidebar{position:fixed;top:0;right:-290px;width:275px;height:100%;background:var(--bg-sidebar);border-left:1px solid var(--border-color);z-index:100;transition:0.3s;padding:16px;display:flex;flex-direction:column;gap:10px}
+#sidebar.open{right:0}
+.overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:90}
+.overlay.open{display:block}
+.new-chat-btn{display:block;text-align:center;padding:10px;background:#0284c7;color:#fff;text-decoration:none;border-radius:12px;font-weight:bold;font-size:14px}
+.room-link{display:block;padding:10px 12px;background:var(--bg-card);color:var(--text-main);text-decoration:none;border-radius:10px;font-size:13px}
+.room-link.active{background:rgba(2,132,199,0.25);color:var(--accent);border:1px solid #0284c7;font-weight:bold}
+#chat{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:14px;width:100%;max-width:900px;margin:0 auto}
+.msg{max-width:92%;padding:13px 16px;border-radius:16px;line-height:1.75;font-size:15px;word-wrap:break-word}
+.user{align-self:flex-start;background:var(--user-bg);color:#ffffff !important;border-bottom-right-radius:4px;white-space:pre-wrap}
+.ai{align-self:flex-end;background:var(--ai-bg);color:var(--text-main);border:1px solid var(--border-color);border-bottom-left-radius:4px;width:100%}
+.ai h3{color:var(--accent);font-size:16px;margin:10px 0 6px}
+.ai strong{color:#ffffff;font-weight:800}
+.ai pre{background:#090d16;border:1px solid #334155;padding:10px;border-radius:10px;overflow-x:auto;direction:ltr;text-align:left;font-size:13px;margin:8px 0;color:#7dd3fc}
+.msg img,.msg video{max-width:100%;border-radius:12px;margin-top:10px;display:block}
+.tts-btn{background:#1e293b;color:var(--accent);border:1px solid var(--border-color);padding:5px 11px;border-radius:8px;font-size:12px;margin-top:10px;cursor:pointer;font-weight:600}
+.input-container{background:var(--bg-sidebar);border-top:1px solid var(--border-color);padding:10px 12px;display:flex;flex-direction:column;gap:8px;width:100%;max-width:900px;margin:0 auto}
+form#bar{display:flex;align-items:flex-end;gap:8px;background:var(--bg-app);border:1px solid var(--border-color);border-radius:16px;padding:6px 8px}
+#msgInput{flex:1;min-width:0;background:transparent;color:#ffffff;border:none;padding:8px;font-size:15px;outline:none;resize:none;max-height:120px;overflow-y:auto;line-height:1.5}
+.icon-btn{background:transparent;color:var(--text-muted);border:none;width:36px;height:38px;border-radius:10px;font-size:18px;cursor:pointer;flex-shrink:0}
+#sendBtn{background:#0284c7;color:#fff;border:none;padding:0 16px;height:38px;border-radius:12px;font-weight:bold;font-size:14px;cursor:pointer;flex-shrink:0}
+#fileBadge{display:none;background:var(--bg-card);color:var(--accent);font-size:12px;padding:5px 10px;border-radius:8px}
+.quick-prompts{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.quick-prompts::-webkit-scrollbar{display:none}
+.q-chip{background:var(--bg-card);color:var(--text-muted);border:1px solid var(--border-color);padding:5px 11px;border-radius:99px;font-size:12px;cursor:pointer;flex-shrink:0}
+</style>
+</head>
+<body>
+<header>
+  <div style="display:flex;align-items:center;gap:8px">
+    <button class="btn-top" onclick="toggleSide()">☰</button>
+    <div class="h-title">Mustafa AI <span class="badge">👑 الفائق</span></div>
+  </div>
+  <div style="display:flex;gap:6px">
+    <button class="btn-top" onclick="openGallery()">🖼️ المعرض</button>
+    <a href="/?room={{ cur_room }}" class="btn-top" style="text-decoration:none">🔄</a>
+  </div>
+</header>
+<div class="overlay" id="overlay" onclick="toggleSide()"></div>
+<aside id="sidebar">
+  <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--border-color)">
+    <strong style="color:var(--accent)">👑 أهلاً يا {{ user }}</strong>
+    <button class="btn-top" onclick="toggleSide()">✕</button>
+  </div>
+  <a href="/?room=999" class="new-chat-btn">＋ محادثة جديدة</a>
+  <div style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px">
+    {% for r in rooms %}
+      <a href="/?room={{ r[0] }}" class="room-link {% if r[0]==cur_room %}active{% endif %}">💬 {{ r[1] }}</a>
+    {% endfor %}
+  </div>
+</aside>
+<div id="galleryModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:200;padding:16px;overflow-y:auto">
+  <div style="max-width:750px;margin:10px auto;background:var(--bg-sidebar);border:1px solid var(--border-color);border-radius:16px;padding:16px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h3 style="color:var(--accent)">🖼️ معرض الصور والفيديوهات</h3>
+      <button class="btn-top" style="background:#dc2626;color:#fff;border:none" onclick="document.getElementById('galleryModal').style.display='none'">✕ إغلاق</button>
+    </div>
+    <div id="galleryGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px"></div>
+  </div>
+</div>
+<main id="chat">
+  {% if not hist %}
+    <div class="msg ai">
+      <div class="md-content">**أهلاً بك يا مصطفى 👑**
+أنا نظام الذكاء الفائق الخاص بك. تم ترقية الواجهة لتنسيق الردود بوضوح، البحث الحيّ في جوجل، وإدارة مدونتك باحترافية. كيف أساعدك الآن؟</div>
+    </div>
+  {% endif %}
+  {% for sender, text, mtype, murl in hist %}
+    <div class="msg {{ sender }}">
+      {% if sender == 'ai' %}
+        <div class="md-content">{{ text }}</div>
+      {% else %}
+        <div>{{ text }}</div>
+      {% endif %}
+      {% if mtype == 'image' and murl %}<img src="{{ murl }}" loading="lazy">{% elif mtype == 'video' and murl %}<video src="{{ murl }}" controls></video>{% endif %}
+      {% if sender == 'ai' %}<button class="tts-btn" onclick="speakText(this)">🔊 استماع</button>{% endif %}
+    </div>
+  {% endfor %}
+</main>
+<div class="input-container">
+  <div class="quick-prompts">
+    <span class="q-chip" onclick="setPrompt('ابحث في جوجل عن أهم الأخبار التقنية اليوم واقترح علي 3 أفكار مقالات لمدونتي')">💡 اقتراح مقالات اليوم</span>
+    <span class="q-chip" onclick="setPrompt('اكتب مقالاً تقنياً احترافياً لعام 2026 مع صورة وانشره في مدونتي الآن')">✍️ نشر مقال احترافي</span>
+    <span class="q-chip" onclick="setPrompt('حدّث مقال أسعار الذهب اليوم في اليمن (عدن وصنعاء) بالأرقام الحقيقية الآن')">🪙 تحديث أسعار الذهب</span>
+  </div>
+  <div id="fileBadge"></div>
+  <form id="bar" onsubmit="sendMsg(event)">
+    <input type="hidden" id="roomId" value="{{ cur_room }}">
+    <input type="file" id="imgFile" accept="image/*" hidden onchange="showAttached()">
+    <input type="file" id="pdfFile" accept=".pdf" hidden onchange="showAttached()">
+    <button type="button" class="icon-btn" onclick="document.getElementById('imgFile').click()">🖼️</button>
+    <button type="button" class="icon-btn" onclick="document.getElementById('pdfFile').click()">📄</button>
+    <textarea id="msgInput" rows="1" placeholder="اكتب رسالتك أو الصق هنا..." oninput="autoGrow(this)"></textarea>
+    <button type="submit" id="sendBtn">إرسال</button>
+  </form>
+</div>
+<script>
+function formatMD(t){
+  let s=t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  s=s.replace(/```[\w]*\n([\s\(\S\)]*?)```/g,'<pre>$1</pre>');
+  s=s.replace(/^### (.*$)/gm,'<h3>$1</h3>');
+  s=s.replace(/^## (.*$)/gm,'<h3>$1</h3>');
+  s=s.replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>');
+  s=s.replace(/\n/g,'<br>');
+  return s;
+}
+document.querySelectorAll('.md-content').forEach(el=>{el.innerHTML=formatMD(el.textContent);});
+const chatBox=document.getElementById('chat');
+chatBox.scrollTop=chatBox.scrollHeight;
+function autoGrow(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,120)+'px';}
+function setPrompt(t){const i=document.getElementById('msgInput');i.value=t;autoGrow(i);i.focus();}
+function toggleSide(){document.getElementById('sidebar').classList.toggle('open');document.getElementById('overlay').classList.toggle('open');}
+function showAttached(){
+  const im=document.getElementById('imgFile').files[0],pd=document.getElementById('pdfFile').files[0],b=document.getElementById('fileBadge');
+  let n=[];if(im)n.push('🖼️ '+im.name);if(pd)n.push('📄 '+pd.name);
+  b.style.display=n.length?'block':'none';b.textContent='المرفقات: '+n.join(' | ');
+}
+function speakText(btn){
+  const txt=btn.parentElement.querySelector('div').innerText;
+  speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(txt);u.lang='ar-SA';speechSynthesis.speak(u);
+}
+function openGallery(){
+  const g=document.getElementById('galleryGrid');g.innerHTML='';
+  document.querySelectorAll('#chat img').forEach((im,i)=>{g.innerHTML+=`<div style="background:#1e293b;border-radius:10px;overflow:hidden"><img src="${im.src}" style="width:100%;height:130px;object-fit:cover"><a href="${im.src}" download="img_${i+1}.png" target="_blank" style="display:block;text-align:center;padding:6px;background:#0284c7;color:#fff;text-decoration:none;font-size:12px">⬇️ تحميل</a></div>`;});
+  if(!g.innerHTML)g.innerHTML='<p style="color:#94a3b8;grid-column:1/-1;text-align:center;padding:20px">لا توجد صور في المحادثة بعد.</p>';
+  document.getElementById('galleryModal').style.display='block';
+}
+function appendBubble(sender,text,imgUrl,vidUrl){
+  const div=document.createElement('div');div.className='msg '+sender;
+  const c=document.createElement('div');
+  if(sender==='ai'){c.className='md-content';c.innerHTML=formatMD(text);}else{c.textContent=text;}
+  div.appendChild(c);
+  if(imgUrl){const i=document.createElement('img');i.src=imgUrl;div.appendChild(i);}
+  if(vidUrl){const v=document.createElement('video');v.src=vidUrl;v.controls=true;div.appendChild(v);}
+  if(sender==='ai'){const b=document.createElement('button');b.className='tts-btn';b.textContent='🔊 استماع';b.onclick=()=>speakText(b);div.appendChild(b);}
+  chatBox.appendChild(div);chatBox.scrollTop=chatBox.scrollHeight;return c;
+}
+async function sendMsg(e){
+  e.preventDefault();
+  const inp=document.getElementById('msgInput'),txt=inp.value.trim();
+  const im=document.getElementById('imgFile').files[0],pd=document.getElementById('pdfFile').files[0];
+  if(!txt&&!im&&!pd)return;
+  appendBubble('user',txt||'📎 ملف مرفق');inp.value='';inp.style.height='auto';
+  const fd=new FormData();fd.append('msg',txt);fd.append('room',document.getElementById('roomId').value);
+  if(im)fd.append('image',im);if(pd)fd.append('pdf',pd);
+  document.getElementById('imgFile').value='';document.getElementById('pdfFile').value='';showAttached();
+  const aiB=appendBubble('ai','⏳ جاري المعالجة...');
+  try{
+    const res=await fetch('/chat',{method:'POST',body:fd});const data=await res.json();
+    aiB.innerHTML=formatMD(data.reply||'تم التنفيذ.');
+    if(data.image){const i=document.createElement('img');i.src=data.image;aiB.parentElement.appendChild(i);}
+    if(data.video){const v=document.createElement('video');v.src=data.video;v.controls=true;aiB.parentElement.appendChild(v);}
+    if((data.reply||'').includes('جاري التنفيذ في الخلفية'))setTimeout(()=>location.reload(),35000);
+  }catch(err){aiB.textContent='⚠️ تعذر الاتصال بالسيرفر، أعد المحاولة.';}
+  chatBox.scrollTop=chatBox.scrollHeight;
+}
+</script>
+</body>
+</html>"""
