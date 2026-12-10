@@ -321,5 +321,61 @@ function speakLiveReply(text) {
   window.speechSynthesis.speak(utterance);
 }
 </script>
+<!-- Image Lightbox with Zoom Modal -->
+<div id="imgViewer" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:999;flex-direction:column;align-items:center;justify-content:center;overflow:auto;">
+  <div style="position:fixed;top:15px;display:flex;gap:8px;background:rgba(15,23,42,0.85);padding:8px 14px;border-radius:12px;border:1px solid #334155;z-index:1000;align-items:center;">
+    <button type="button" onclick="zoomIn()" class="btn-top" title="تكبير">+</button>
+    <button type="button" onclick="zoomOut()" class="btn-top" title="تصغير">-</button>
+    <button type="button" onclick="resetZoom()" class="btn-top" title="إعادة الحجم">100%</button>
+    <a id="lightboxDownload" href="#" download="image.png" target="_blank" class="btn-top" style="text-decoration:none" title="تحميل مباشر">⬇️ تحميل</a>
+    <button type="button" onclick="closeImgViewer()" class="btn-top" style="background:#dc2626;color:#fff;border:none" title="إغلاق">✕</button>
+  </div>
+  <div style="flex:1;width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:auto;padding:60px 20px 20px 20px;" onclick="if(event.target===this)closeImgViewer()">
+    <img id="lightboxImg" src="" style="max-width:90vw;max-height:85vh;transition:transform 0.2s ease;cursor:grab;object-fit:contain;transform:scale(1);" alt="عرض الصورة">
+  </div>
+</div>
+
+<script>
+let currentScale = 1;
+const lightbox = document.getElementById('imgViewer');
+const lightboxImg = document.getElementById('lightboxImg');
+const lightboxDownload = document.getElementById('lightboxDownload');
+
+function openImgViewer(src) {
+  lightboxImg.src = src;
+  lightboxDownload.href = src;
+  currentScale = 1;
+  lightboxImg.style.transform = `scale(${currentScale})`;
+  lightbox.style.display = 'flex';
+}
+
+function closeImgViewer() {
+  lightbox.style.display = 'none';
+  lightboxImg.src = '';
+}
+
+function zoomIn() {
+  currentScale = Math.min(currentScale + 0.25, 3.0);
+  lightboxImg.style.transform = `scale(${currentScale})`;
+}
+
+function zoomOut() {
+  currentScale = Math.max(currentScale - 0.25, 0.5);
+  lightboxImg.style.transform = `scale(${currentScale})`;
+}
+
+function resetZoom() {
+  currentScale = 1.0;
+  lightboxImg.style.transform = `scale(${currentScale})`;
+}
+
+// Event delegation for opening images from #chat or dynamically
+document.addEventListener('click', function(e) {
+  if (e.target && e.target.tagName === 'IMG' && e.target.closest('#chat')) {
+    openImgViewer(e.target.src);
+  }
+});
+</script>
+
 </body>
 </html>"""
