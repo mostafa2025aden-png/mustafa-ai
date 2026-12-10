@@ -124,17 +124,66 @@ def get_ar_font(size=46):
     return ImageFont.truetype(fp, size) if os.path.exists(fp) else ImageFont.load_default()
 
 def make_image(prompt, overlay_text="", width=1536, height=1536):
-    try:
-        lower_prompt = prompt.lower()
-        if "gold" in lower_prompt or "ذهب" in lower_prompt or " bullion" in lower_prompt:
-            enhanced_prompt = "24k shiny gold bullion bars and gold coins stacked on dark luxury financial background, dramatic lighting, macro photography, 8k, no people"
-        else:
-            enhanced_prompt = f"{prompt}, highly detailed, professional photography, cinematic composition, ultra sharp focus, 8k resolution, photorealistic masterwork, dramatic lighting, no people, no human faces, clean professional commercial photography"
-        encoded_prompt = urllib.parse.quote(enhanced_prompt[:500])
-        direct_url = f"https://pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model=flux&nologo=true"
-        return direct_url
-    except Exception:
-        return f"https://pollinations.ai/prompt/{urllib.parse.quote(prompt[:200])}?width={width}&height={height}&model=flux&nologo=true"
+    os.makedirs("static/outputs", exist_ok=True)
+    ts = int(time.time())
+    fn = f"img_{ts}.jpg"
+    fp = os.path.join("static", "outputs", fn)
+    
+    lower_prompt = prompt.lower()
+    if "gold" in lower_prompt or "ذهب" in lower_prompt or " bullion" in lower_prompt:
+        enhanced_prompt = "24k shiny gold bullion bars and gold coins stacked on dark luxury financial background, dramatic lighting, macro photography, 8k, no people"
+    else:
+        enhanced_prompt = f"{prompt}, highly detailed, professional photography, cinematic composition, ultra sharp focus, 8k resolution, photorealistic masterwork, dramatic lighting, clean professional commercial photography"
+
+    api_key = os.environ.get("GEMINI_API_KEY")
+    success = False
+    
+    # 1. Try Google Imagen API الرسمي
+    if api_key:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key={api_key}"
+            headers = {"Content-Type": "application/json"}
+            payload = {
+                "instances": [{"prompt": enhanced_prompt}],
+                "parameters": {
+                    "sampleCount": 1,
+                    "aspectRatio": "1:1"
+                }
+            }
+            res = requests.post(url, json=payload, headers=headers, timeout=25)
+            if res.status_code == 200:
+                data = res.json()
+                predictions = data.get("predictions", [])
+                if predictions and "bytesBase64Encoded" in predictions[0]:
+                    img_bytes = base64.b64decode(predictions[0]["bytesBase64Encoded"])
+                    if len(img_bytes) > 15 * 1024:
+                        with open(fp, "wb") as f:
+                            f.write(img_bytes)
+                        success = True
+        except Exception:
+            pass
+
+    # 2. Fallback to Pollinations with model check / retry
+    if not success:
+        models_to_try = ["flux", "turbo"]
+        for model in models_to_try:
+            try:
+                encoded_prompt = urllib.parse.quote(enhanced_prompt[:500])
+                direct_url = f"https://pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model={model}&nologo=true&seed={ts}"
+                r = requests.get(direct_url, headers=H, timeout=30)
+                if r.status_code == 200 and len(r.content) > 15 * 1024:
+                    with open(fp, "wb") as f:
+                        f.write(r.content)
+                    success = True
+                    break
+            except Exception:
+                continue
+
+    if success:
+        return f"/static/outputs/{fn}"
+    
+    # Ultimate fallback direct URL
+    return f"https://pollinations.ai/prompt/{urllib.parse.quote(enhanced_prompt[:300])}?width={width}&height={height}&model=flux&nologo=true"
 
 def make_video(script, prompt):
     os.makedirs("static/outputs", exist_ok=True)
