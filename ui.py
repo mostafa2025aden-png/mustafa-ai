@@ -95,7 +95,7 @@ form#bar{display:flex;align-items:flex-end;gap:8px;background:var(--bg-app);bord
   <div class="quick-prompts">
     <span class="q-chip" onclick="setPrompt('ابحث في جوجل عن أهم الأخبار التقنية اليوم واقترح علي 3 أفكار مقالات لمدونتي')">💡 اقتراح مقالات اليوم</span>
     <span class="q-chip" onclick="setPrompt('اكتب مقالاً تقنياً احترافياً لعام 2026 مع صورة وانشره في مدونتي الآن')">✍️ نشر مقال احترافي</span>
-    <span class="q-chip" onclick="setPrompt('حدّث مقال أسعار الذهب اليوم في اليمن (عدن وصنعاء) بالأرقام الحقيقية الآن')">🪙 تحديث أسعار الذهب</span>
+    <span class="q-chip" onclick="setPrompt('حدّث مقال أسعار الذهب اليوم في اليمن (عدن صنعاء) بالأرقام الحقيقية الآن')">🪙 تحديث أسعار الذهب</span>
   </div>
   <div id="fileBadge"></div>
   <form id="bar" onsubmit="sendMsg(event)">
@@ -105,6 +105,7 @@ form#bar{display:flex;align-items:flex-end;gap:8px;background:var(--bg-app);bord
     <button type="button" class="icon-btn" onclick="document.getElementById('imgFile').click()">🖼️</button>
     <button type="button" class="icon-btn" onclick="document.getElementById('pdfFile').click()">📄</button>
     <textarea id="msgInput" rows="1" placeholder="اكتب رسالتك أو الصق هنا..." oninput="autoGrow(this)"></textarea>
+    <button type="button" class="icon-btn" id="liveBtn" onclick="openLiveVoice()" title="محادثة صوتية حية">🎙️</button>
     <button type="submit" id="sendBtn">إرسال</button>
   </form>
 </div>
@@ -150,7 +151,7 @@ function appendBubble(sender,text,imgUrl,vidUrl){
   chatBox.appendChild(div);chatBox.scrollTop=chatBox.scrollHeight;return c;
 }
 async function sendMsg(e){
-  e.preventDefault();
+  if(e)e.preventDefault();
   const inp=document.getElementById('msgInput'),txt=inp.value.trim();
   const im=document.getElementById('imgFile').files[0],pd=document.getElementById('pdfFile').files[0];
   if(!txt&&!im&&!pd)return;
@@ -165,8 +166,98 @@ async function sendMsg(e){
     if(data.image){const i=document.createElement('img');i.src=data.image;aiB.parentElement.appendChild(i);}
     if(data.video){const v=document.createElement('video');v.src=data.video;v.controls=true;aiB.parentElement.appendChild(v);}
     if((data.reply||'').includes('جاري التنفيذ في الخلفية'))setTimeout(()=>location.reload(),35000);
-  }catch(err){aiB.textContent='⚠️ تعذر الاتصال بالسيرفر، أعد المحاولة.';}
+    return data.reply||'تم التنفيذ.';
+  }catch(err){aiB.textContent='⚠️ تعذر الاتصال بالسيرفر، أعد المحاولة.';return null;}
   chatBox.scrollTop=chatBox.scrollHeight;
+}
+</script>
+<div id="liveVoiceModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:300;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:20px;padding:20px">
+  <div style="background:var(--bg-sidebar);border:1px solid var(--border-color);border-radius:20px;padding:30px;max-width:400px;width:100%;text-align:center;display:flex;flex-direction:column;gap:15px;box-shadow:0 10px 25px rgba(0,0,0,0.5)">
+    <h3 style="color:var(--accent);font-size:20px">🎙️ المحادثة الصوتية الحية</h3>
+    <div id="liveStatus" style="color:var(--text-muted);font-size:15px;min-height:50px;display:flex;align-items:center;justify-content:center">جاري الاستماع لصوتك... تحدث الآن</div>
+    <div style="font-size:40px;animation:pulse 1.5s infinite">🎙️</div>
+    <button onclick="closeLiveVoice()" style="background:#dc2626;color:#fff;border:none;padding:10px 20px;border-radius:12px;font-weight:bold;cursor:pointer">إنهاء المحادثة</button>
+  </div>
+</div>
+<script>
+let recognition = null;
+let isLiveActive = false;
+
+function openLiveVoice() {
+  const modal = document.getElementById('liveVoiceModal');
+  modal.style.display = 'flex';
+  isLiveActive = true;
+  startListening();
+}
+
+function closeLiveVoice() {
+  isLiveActive = false;
+  if(recognition) {
+    try { recognition.stop(); } catch(e){}
+  }
+  window.speechSynthesis.cancel();
+  document.getElementById('liveVoiceModal').style.display = 'none';
+}
+
+function startListening() {
+  if (!isLiveActive) return;
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    document.getElementById('liveStatus').innerText = 'المتصفح لا يدعم التعرف على الصوت.';
+    return;
+  }
+  recognition = new SpeechRecognition();
+  recognition.lang = 'ar-SA';
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+
+  document.getElementById('liveStatus').innerText = '🎙️ جاري الاستماع لصوتك... تحدث الآن';
+
+  recognition.onresult = async function(event) {
+    const speechToText = event.results[0][0].transcript;
+    document.getElementById('liveStatus').innerText = '🗣️ قلت: "' + speechToText + '"\n⏳ جاري الرد...';
+    
+    document.getElementById('msgInput').value = speechToText;
+    const replyText = await sendMsg(null);
+    
+    if (replyText && isLiveActive) {
+      speakLiveReply(replyText);
+    } else if (isLiveActive) {
+      startListening();
+    }
+  };
+
+  recognition.onerror = function(event) {
+    if (isLiveActive) {
+      setTimeout(() => startListening(), 1000);
+    }
+  };
+
+  recognition.onend = function() {
+  };
+
+  try {
+    recognition.start();
+  } catch(e) {}
+}
+
+function speakLiveReply(text) {
+  if (!isLiveActive) return;
+  document.getElementById('liveStatus').innerText = '🔊 جاري قراءة الرد الصوتي...';
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = 'ar-SA';
+  utterance.onend = function() {
+    if (isLiveActive) {
+      setTimeout(() => startListening(), 500);
+    }
+  };
+  utterance.onerror = function() {
+    if (isLiveActive) {
+      setTimeout(() => startListening(), 500);
+    }
+  };
+  window.speechSynthesis.speak(utterance);
 }
 </script>
 </body>
