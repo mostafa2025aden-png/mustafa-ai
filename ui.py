@@ -17,6 +17,7 @@ HTML_UI = '''<!DOCTYPE html>
   --ai-bg:#141f36;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+html,body{max-width:100vw;overflow-x:hidden}
 body { background: var(--bg-app); color: var(--text-main); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
 
 header {
@@ -27,6 +28,7 @@ header {
   align-items: center;
   justify-content: space-between;
   z-index: 10;
+  flex-wrap: wrap;
 }
 .h-title { font-size: 18px; font-weight: 800; color: #fff; display: flex; align-items: center; gap: 8px; }
 .badge { background: #0284c7; color: #fff; font-size: 11px; padding: 3px 10px; border-radius: 99px; font-weight: bold; }
@@ -59,7 +61,7 @@ header {
 .input-container { background: var(--bg-sidebar); border-top: 1px solid var(--border-color); padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; max-width: 900px; width: 100%; margin: 0 auto; border-radius: 20px 20px 0 0; }
 form#bar { display: flex; align-items: center; gap: 10px; background: var(--bg-app); border: 1px solid var(--border-color); border-radius: 16px; padding: 6px 10px; }
 form#bar:focus-within { border-color: var(--accent); }
-#msgInput { flex: 1; background: transparent; color: #fff; border: none; padding: 10px 12px; font-size: 15px; outline: none; }
+#msgInput { flex: 1; min-width: 0; background: transparent; color: #fff; border: none; padding: 10px 12px; font-size: 15px; outline: none; }
 .icon-btn { background: transparent; color: var(--text-muted); border: none; width: 38px; height: 38px; border-radius: 10px; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .icon-btn:hover { color: var(--accent); background: var(--bg-card); }
 #sendBtn { background: #0284c7; color: #fff; border: none; padding: 0 20px; height: 40px; border-radius: 12px; font-weight: bold; font-size: 15px; cursor: pointer; }
