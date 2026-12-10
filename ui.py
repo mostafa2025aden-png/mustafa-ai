@@ -132,7 +132,13 @@ function showAttached(){
 }
 function speakText(btn){
   const txt=btn.parentElement.querySelector('div').innerText;
-  speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(txt);u.lang='ar-SA';speechSynthesis.speak(u);
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(txt);
+  u.lang='ar-SA';
+  const voices=speechSynthesis.getVoices();
+  const arVoice=voices.find(v=>v.lang&&v.lang.toLowerCase().startsWith('ar'));
+  if(arVoice) u.voice=arVoice;
+  speechSynthesis.speak(u);
 }
 function openGallery(){
   const g=document.getElementById('galleryGrid');g.innerHTML='';
@@ -171,10 +177,10 @@ async function sendMsg(e){
   chatBox.scrollTop=chatBox.scrollHeight;
 }
 </script>
-<div id="liveVoiceModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:300;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:20px;padding:20px">
+<div id="liveVoiceModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:300;align-items:center;justify-content:center;flex-direction:column;gap:20px;padding:20px">
   <div style="background:var(--bg-sidebar);border:1px solid var(--border-color);border-radius:20px;padding:30px;max-width:400px;width:100%;text-align:center;display:flex;flex-direction:column;gap:15px;box-shadow:0 10px 25px rgba(0,0,0,0.5)">
     <h3 style="color:var(--accent);font-size:20px">🎙️ المحادثة الصوتية الحية</h3>
-    <div id="liveStatus" style="color:var(--text-muted);font-size:15px;min-height:50px;display:flex;align-items:center;justify-content:center">جاري الاستماع لصوتك... تحدث الآن</div>
+    <div id="liveStatus" style="color:var(--text-muted);font-size:15px;min-height:50px;display:flex;align-items:center;justify-content:center">جاري الاتصال بالمكالمة الصوتية...</div>
     <div style="font-size:40px;animation:pulse 1.5s infinite">🎙️</div>
     <button onclick="closeLiveVoice()" style="background:#dc2626;color:#fff;border:none;padding:10px 20px;border-radius:12px;font-weight:bold;cursor:pointer">إنهاء المحادثة</button>
   </div>
@@ -183,11 +189,34 @@ async function sendMsg(e){
 let recognition = null;
 let isLiveActive = false;
 
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  window.speechSynthesis.onvoiceschanged = function() {
+    window.speechSynthesis.getVoices();
+  };
+}
+
 function openLiveVoice() {
   const modal = document.getElementById('liveVoiceModal');
   modal.style.display = 'flex';
   isLiveActive = true;
-  startListening();
+  document.getElementById('liveStatus').innerText = '🎙️ جاري فتح المكالمة الصوتية...';
+  
+  window.speechSynthesis.cancel();
+  const welcomeUtterance = new SpeechSynthesisUtterance("أهلاً يا مصطفى، تفضل");
+  welcomeUtterance.lang = 'ar-SA';
+  
+  const voices = window.speechSynthesis.getVoices();
+  const arVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ar'));
+  if (arVoice) welcomeUtterance.voice = arVoice;
+
+  welcomeUtterance.onend = function() {
+    if (isLiveActive) startListening();
+  };
+  welcomeUtterance.onerror = function() {
+    if (isLiveActive) startListening();
+  };
+
+  window.speechSynthesis.speak(welcomeUtterance);
 }
 
 function closeLiveVoice() {
@@ -217,13 +246,31 @@ function startListening() {
     const speechToText = event.results[0][0].transcript;
     document.getElementById('liveStatus').innerText = '🗣️ قلت: "' + speechToText + '"\n⏳ جاري الرد...';
     
-    document.getElementById('msgInput').value = speechToText;
-    const replyText = await sendMsg(null);
+    appendBubble('user', speechToText);
+    const aiB = appendBubble('ai', '⏳ جاري المعالجة...');
+
+    const promptWithNote = speechToText + " (ملاحظة: هذه مكالمة صوتية حية، أجب باختصار صوتي طبيعي في 3 جمل بدون رموز ماركداون)";
     
-    if (replyText && isLiveActive) {
-      speakLiveReply(replyText);
-    } else if (isLiveActive) {
-      startListening();
+    const fd = new FormData();
+    fd.append('msg', promptWithNote);
+    fd.append('room', document.getElementById('roomId').value);
+    
+    try {
+      const res = await fetch('/chat', {method:'POST', body:fd});
+      const data = await res.json();
+      const replyText = data.reply || 'تم التنفيذ.';
+      aiB.innerHTML = formatMD(replyText);
+      if (data.image) { const i = document.createElement('img'); i.src = data.image; aiB.parentElement.appendChild(i); }
+      if (data.video) { const v = document.createElement('video'); v.src = data.video; v.controls = true; aiB.parentElement.appendChild(v); }
+      
+      if (replyText && isLiveActive) {
+        speakLiveReply(replyText);
+      } else if (isLiveActive) {
+        startListening();
+      }
+    } catch(err) {
+      aiB.textContent = '⚠️ تعذر الاتصال بالسيرفر، أعد المحاولة.';
+      if (isLiveActive) startListening();
     }
   };
 
@@ -243,10 +290,23 @@ function startListening() {
 
 function speakLiveReply(text) {
   if (!isLiveActive) return;
+
+  let cleanText = text
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/[`*#\-_~>]/g, '')
+    .replace(/[\n\r]+/g, ' ')
+    .trim();
+
   document.getElementById('liveStatus').innerText = '🔊 جاري قراءة الرد الصوتي...';
   window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
+  
+  const utterance = new SpeechSynthesisUtterance(cleanText);
   utterance.lang = 'ar-SA';
+  
+  const voices = window.speechSynthesis.getVoices();
+  const arVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ar'));
+  if (arVoice) utterance.voice = arVoice;
+
   utterance.onend = function() {
     if (isLiveActive) {
       setTimeout(() => startListening(), 500);
@@ -257,6 +317,7 @@ function speakLiveReply(text) {
       setTimeout(() => startListening(), 500);
     }
   };
+
   window.speechSynthesis.speak(utterance);
 }
 </script>
