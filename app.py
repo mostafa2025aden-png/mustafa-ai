@@ -38,6 +38,9 @@ def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old
         final_code = current_code.replace(old_text, new_text, 1)
     else:
         final_code = new_content
+    if filename == "ui.py":
+        if not final_code.startswith('HTML_UI = r"""') or not final_code.strip().endswith('</html>"""') or len(final_code) < 4000:
+            return "تم رفض الحفظ لحماية الواجهة من التلف"
     if filename == "app.py":
         for old_m in ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]:
             final_code = final_code.replace(old_m, "gemini-3.5-flash-lite")
