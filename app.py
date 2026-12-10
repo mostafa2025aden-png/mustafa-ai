@@ -300,6 +300,10 @@ def chat():
         b64 = base64.b64encode(im.read()).decode()
         mime = im.mimetype or "image/jpeg"
 
+    # تلميح خفي للنموذج لتفعيل image_studio_bot فوراً إذا طلبت صورة ولم يتم إرفاق صورة جهاز
+    if not im and any(w in msg for w in ["صمم", "ارسم", "صورة", "تخيل"]):
+        msg += "\n[System Instruction: User requested an image generation. You MUST call image_studio_bot immediately with a detailed English prompt.]"
+
     db = get_db()
     db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "user", msg, "image" if user_img_url else "", user_img_url))
     db.commit()
