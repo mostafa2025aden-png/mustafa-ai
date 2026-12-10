@@ -130,8 +130,9 @@ def make_image(prompt, overlay_text="", width=1536, height=1536):
     fp = os.path.join("static", "outputs", fn)
     
     lower_prompt = prompt.lower()
-    if "gold" in lower_prompt or "ذهب" in lower_prompt or " bullion" in lower_prompt:
-        enhanced_prompt = "24k shiny gold bullion bars and gold coins stacked on dark luxury financial background, dramatic lighting, macro photography, 8k, no people"
+    if "for_blog_article" in lower_prompt:
+        clean_prompt = prompt.replace("FOR_BLOG_ARTICLE", "").replace("for_blog_article", "").strip()
+        enhanced_prompt = f"{clean_prompt}, highly detailed, professional photography, cinematic composition, ultra sharp focus, 8k resolution, photorealistic masterwork, dramatic lighting, clean professional commercial photography, no people"
     else:
         enhanced_prompt = f"{prompt}, highly detailed, professional photography, cinematic composition, ultra sharp focus, 8k resolution, photorealistic masterwork, dramatic lighting, clean professional commercial photography"
 
