@@ -1,60 +1,99 @@
-HTML_UI = """<!DOCTYPE html>
+HTML_UI = '''<!DOCTYPE html>
 <html dir="rtl" lang="ar">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>Mustafa AI - المساعد الذكي</title>
+<title>Mustafa AI - الذكاء الفائق</title>
 <style>
-*{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,sans-serif}
-body{background:#0b1120;color:#f8fafc;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
-header{background:#0f172a;border-bottom:1px solid #1e293b;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;z-index:10}
-.h-title{font-size:17px;font-weight:bold;color:#38bdf8;display:flex;align-items:center;gap:8px}
-.badge{background:#0284c7;color:#fff;font-size:11px;padding:2px 8px;border-radius:99px}
-.btn-top{background:#1e293b;color:#38bdf8;border:1px solid #334155;padding:6px 11px;border-radius:8px;font-size:13px;cursor:pointer;font-weight:bold}
-#sidebar{position:fixed;top:0;right:-280px;width:270px;height:100%;background:#0f172a;border-left:1px solid #1e293b;z-index:100;transition:0.3s;padding:16px;display:flex;flex-direction:column;gap:10px}
-#sidebar.open{right:0}
-.overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:90}
-.overlay.open{display:block}
-.room-link{display:block;padding:10px;background:#1e293b;color:#e2e8f0;text-decoration:none;border-radius:8px;font-size:14px}
-.room-link.active{background:#0284c7;color:#fff;font-weight:bold}
-#chat{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px}
-.msg{max-width:85%;padding:12px 15px;border-radius:16px;line-height:1.6;font-size:15px;word-wrap:break-word;white-space:pre-wrap}
-.user{align-self:flex-start;background:#0284c7;color:#fff;border-bottom-right-radius:4px}
-.ai{align-self:flex-end;background:#1e293b;color:#f1f5f9;border:1px solid #334155;border-bottom-left-radius:4px}
-.msg img,.msg video{max-width:100%;border-radius:12px;margin-top:8px;display:block;cursor:pointer;transition:transform 0.2s}
-.msg img:hover,.msg video:hover{transform:scale(1.02)}
-.tts-btn{background:#334155;color:#cbd5e1;border:none;padding:4px 10px;border-radius:6px;font-size:12px;margin-top:8px;cursor:pointer}
-form#bar{background:#0f172a;border-top:1px solid #1e293b;padding:10px 12px;display:flex;align-items:center;gap:8px}
-#msgInput{flex:1;background:#1e293b;color:#fff;border:1px solid #334155;border-radius:12px;padding:11px 14px;font-size:15px;outline:none}
-.icon-btn{background:#1e293b;color:#94a3b8;border:1px solid #334155;width:42px;height:42px;border-radius:12px;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center}
-#sendBtn{background:#0284c7;color:#fff;border:none;padding:0 18px;height:42px;border-radius:12px;font-weight:bold;font-size:15px;cursor:pointer}
-#fileBadge{display:none;background:#1e293b;color:#38bdf8;font-size:12px;padding:4px 12px;text-align:center;border-top:1px solid #334155}
+:root{
+  --bg-app:#090d16;
+  --bg-sidebar:#0e1626;
+  --bg-card:#141f36;
+  --border-color:#1e293b;
+  --text-main:#f1f5f9;
+  --text-muted:#94a3b8;
+  --accent:#38bdf8;
+  --user-bg:#0284c7;
+  --ai-bg:#141f36;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+body { background: var(--bg-app); color: var(--text-main); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
 
-/* Lightbox Modal */
-#lightboxModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:9999;align-items:center;justify-content:center;padding:20px}
-#lightboxModal img,#lightboxModal video{max-width:95vw;max-height:85vh;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,0.8)}
-#lightboxClose{position:absolute;top:20px;right:25px;background:#dc2626;color:#fff;border:none;width:40px;height:40px;border-radius:50%;font-size:20px;cursor:pointer;font-weight:bold}
+header {
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border-color);
+  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 10;
+}
+.h-title { font-size: 18px; font-weight: 800; color: #fff; display: flex; align-items: center; gap: 8px; }
+.badge { background: #0284c7; color: #fff; font-size: 11px; padding: 3px 10px; border-radius: 99px; font-weight: bold; }
+.btn-top { background: var(--bg-card); color: var(--accent); border: 1px solid var(--border-color); padding: 7px 12px; border-radius: 10px; font-size: 13px; cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.btn-top:hover { border-color: var(--accent); background: #1a2744; }
+
+#sidebar {
+  position: fixed; top: 0; right: -300px; width: 280px; height: 100%;
+  background: var(--bg-sidebar); border-left: 1px solid var(--border-color);
+  z-index: 100; transition: 0.35s ease;
+  padding: 16px; display: flex; flex-direction: column; gap: 12px;
+  box-shadow: -10px 0 30px rgba(0,0,0,0.5);
+}
+#sidebar.open { right: 0; }
+.overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 90; }
+.overlay.open { display: block; }
+.new-chat-btn { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 11px; background: #0284c7; color: #fff; text-decoration: none; border-radius: 12px; font-weight: bold; font-size: 14px; }
+.room-link { display: flex; align-items: center; gap: 10px; padding: 11px 14px; background: var(--bg-card); color: var(--text-main); text-decoration: none; border-radius: 10px; font-size: 14px; border: 1px solid transparent; }
+.room-link:hover { background: #1a2744; }
+.room-link.active { background: rgba(2,132,199,0.2); color: var(--accent); border-color: #0284c7; font-weight: bold; }
+
+#chat { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 20px; max-width: 900px; width: 100%; margin: 0 auto; }
+.msg { max-width: 88%; padding: 14px 18px; border-radius: 16px; line-height: 1.7; font-size: 15px; word-wrap: break-word; white-space: pre-wrap; box-shadow: 0 4px 20px rgba(0,0,0,0.15); }
+.user { align-self: flex-start; background: var(--user-bg); color: #fff; border-bottom-right-radius: 4px; }
+.ai { align-self: flex-end; background: var(--ai-bg); color: var(--text-main); border: 1px solid var(--border-color); border-bottom-left-radius: 4px; width: 100%; }
+.msg img, .msg video { max-width: 100%; border-radius: 12px; margin-top: 10px; display: block; cursor: pointer; }
+.tts-btn { background: #1e293b; color: var(--accent); border: 1px solid var(--border-color); padding: 5px 12px; border-radius: 8px; font-size: 12px; margin-top: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.tts-btn:hover { background: #2a3b5c; }
+
+.input-container { background: var(--bg-sidebar); border-top: 1px solid var(--border-color); padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; max-width: 900px; width: 100%; margin: 0 auto; border-radius: 20px 20px 0 0; }
+form#bar { display: flex; align-items: center; gap: 10px; background: var(--bg-app); border: 1px solid var(--border-color); border-radius: 16px; padding: 6px 10px; }
+form#bar:focus-within { border-color: var(--accent); }
+#msgInput { flex: 1; background: transparent; color: #fff; border: none; padding: 10px 12px; font-size: 15px; outline: none; }
+.icon-btn { background: transparent; color: var(--text-muted); border: none; width: 38px; height: 38px; border-radius: 10px; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.icon-btn:hover { color: var(--accent); background: var(--bg-card); }
+#sendBtn { background: #0284c7; color: #fff; border: none; padding: 0 20px; height: 40px; border-radius: 12px; font-weight: bold; font-size: 15px; cursor: pointer; }
+#fileBadge { display: none; background: var(--bg-card); color: var(--accent); font-size: 12px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--border-color); }
+
+.quick-prompts { display: flex; gap: 8px; overflow-x: auto; padding: 2px 4px; white-space: nowrap; scrollbar-width: none; }
+.quick-prompts::-webkit-scrollbar { display: none; }
+.q-chip { background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border-color); padding: 5px 12px; border-radius: 99px; font-size: 12px; cursor: pointer; flex-shrink: 0; font-weight: 500; }
+.q-chip:hover { color: var(--accent); border-color: var(--accent); }
+
+#lightboxModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.95);z-index:9999;align-items:center;justify-content:center;padding:20px}
+#lightboxModal img,#lightboxModal video{max-width:95vw;max-height:88vh;border-radius:14px}
+#lightboxClose{position:absolute;top:25px;right:30px;background:#dc2626;color:#fff;border:none;width:42px;height:42px;border-radius:50%;font-size:20px;cursor:pointer;font-weight:bold}
 </style>
 </head>
 <body>
 <header>
-  <div style="display:flex;align-items:center;gap:10px">
-    <button class="btn-top" onclick="toggleSide()">☰</button>
-    <div class="h-title">Mustafa AI <span class="badge">👑 المالك</span></div>
+  <div style="display:flex;align-items:center;gap:12px">
+    <button class="btn-top" onclick="toggleSide()">☰ القائمة</button>
+    <div class="h-title">Mustafa AI <span class="badge">👑 الفائق</span></div>
   </div>
   <div style="display:flex;gap:8px">
     <button class="btn-top" onclick="openGallery()">🖼️ المعرض</button>
-    <a href="/?room={{ cur_room }}" class="btn-top" style="text-decoration:none">🔄</a>
+    <a href="/?room={{ cur_room }}" class="btn-top" style="text-decoration:none">🔄 تحديث</a>
   </div>
 </header>
 
 <div class="overlay" id="overlay" onclick="toggleSide()"></div>
 <aside id="sidebar">
-  <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:1px solid #1e293b">
-    <strong style="color:#38bdf8">👑 أهلاً يا {{ user }}</strong>
+  <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:1px solid var(--border-color)">
+    <strong style="color:var(--accent);font-size:16px">👑 أهلاً يا {{ user }}</strong>
     <button class="btn-top" onclick="toggleSide()">✕</button>
   </div>
-  <a href="/?room=999" class="room-link" style="background:#059669;color:#fff;text-align:center">+ محادثة جديدة</a>
+  <a href="/?room=999" class="new-chat-btn">＋ محادثة جديدة</a>
   <div style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px">
     {% for r in rooms %}
       <a href="/?room={{ r[0] }}" class="room-link {% if r[0]==cur_room %}active{% endif %}">💬 {{ r[1] }}</a>
@@ -62,25 +101,27 @@ form#bar{background:#0f172a;border-top:1px solid #1e293b;padding:10px 12px;displ
   </div>
 </aside>
 
-<!-- Lightbox Modal for Fullscreen Instant View -->
 <div id="lightboxModal" onclick="closeLightbox(event)">
   <button id="lightboxClose" onclick="closeLightbox(event)">✕</button>
   <div id="lightboxContent" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%"></div>
 </div>
 
-<div id="galleryModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:200;padding:16px;overflow-y:auto">
-  <div style="max-width:700px;margin:10px auto;background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:16px">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
-      <h3 style="color:#38bdf8">🖼️ معرض الصور والفيديوهات</h3>
+<div id="galleryModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.9);z-index:200;padding:20px;overflow-y:auto">
+  <div style="max-width:800px;margin:20px auto;background:var(--bg-sidebar);border:1px solid var(--border-color);border-radius:20px;padding:20px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+      <h3 style="color:var(--accent)">🖼️ معرض الصور وفيديوهات الذكاء الاصطناعي</h3>
       <button class="btn-top" style="background:#dc2626;color:#fff;border:none" onclick="document.getElementById('galleryModal').style.display='none'">✕ إغلاق</button>
     </div>
-    <div id="galleryGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px"></div>
+    <div id="galleryGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px"></div>
   </div>
 </div>
 
 <main id="chat">
   {% if not hist %}
-    <div class="msg ai">أهلاً بك يا مصطفى 👑! أنا جاهز لتنفيذ أوامرك البرمجية، إدارة مدونتك، وتصميم الصور والفيديوهات فوراً.</div>
+    <div class="msg ai">
+      <div style="font-weight:bold;color:var(--accent);margin-bottom:6px">أهلاً بك يا مصطفى 👑</div>
+      أنا نظام الذكاء الفائق الخاص بك. تم تطوير الواجهة لتصبح بمستوى عمالقة الذكاء الاصطناعي مع دعم الأوامر البرمجية المباشرة، إدارة المدونة، وتوليد الوسائط المتعددة. كيف أخدمك اليوم؟
+    </div>
   {% endif %}
   {% for sender, text, mtype, murl in hist %}
     <div class="msg {{ sender }}">
@@ -97,16 +138,24 @@ form#bar{background:#0f172a;border-top:1px solid #1e293b;padding:10px 12px;displ
   {% endfor %}
 </main>
 
-<div id="fileBadge"></div>
-<form id="bar" onsubmit="sendMsg(event)">
-  <input type="hidden" id="roomId" value="{{ cur_room }}">
-  <input type="file" id="imgFile" accept="image/*" hidden onchange="showAttached()">
-  <input type="file" id="pdfFile" accept=".pdf" hidden onchange="showAttached()">
-  <button type="button" class="icon-btn" onclick="document.getElementById('imgFile').click()" title="إرفاق صورة">🖼️</button>
-  <button type="button" class="icon-btn" onclick="document.getElementById('pdfFile').click()" title="إرفاق PDF">📄</button>
-  <input id="msgInput" placeholder="اكتب أمرك أو طلب التطوير هنا..." autocomplete="off">
-  <button type="submit" id="sendBtn">إرسال</button>
-</form>
+<div class="input-container">
+  <div class="quick-prompts">
+    <div class="q-chip" onclick="quickSend('افحص مدونتي واعطيني تقرير شامل')">📊 فحص المدونة</div>
+    <div class="q-chip" onclick="quickSend('اكتب مقال تقني جديد وانشره في بلوجر')">✍️ كتابة مقال بلوجر</div>
+    <div class="q-chip" onclick="quickSend('حدث أسعار الذهب الآن وانشرها في المدونة')">🪙 تحديث أسعار الذهب</div>
+    <div class="q-chip" onclick="quickSend('صمم صورة احترافية لمقال تقني حديث')">🎨 تصميم صورة AI</div>
+  </div>
+  <div id="fileBadge"></div>
+  <form id="bar" onsubmit="sendMsg(event)">
+    <input type="hidden" id="roomId" value="{{ cur_room }}">
+    <input type="file" id="imgFile" accept="image/*" hidden onchange="showAttached()">
+    <input type="file" id="pdfFile" accept=".pdf" hidden onchange="showAttached()">
+    <button type="button" class="icon-btn" onclick="document.getElementById('imgFile').click()" title="إرفاق صورة">🖼️</button>
+    <button type="button" class="icon-btn" onclick="document.getElementById('pdfFile').click()" title="إرفاق PDF">📄</button>
+    <input id="msgInput" placeholder="اسألني أي شيء أو اطلب تعديلاً برمجياً..." autocomplete="off">
+    <button type="submit" id="sendBtn">إرسال</button>
+  </form>
+</div>
 
 <script>
 const chatBox = document.getElementById('chat');
@@ -167,15 +216,20 @@ function openGallery() {
   const imgs = Array.from(document.querySelectorAll('#chat img'));
   const vids = Array.from(document.querySelectorAll('#chat video'));
   if (!imgs.length && !vids.length) {
-    grid.innerHTML = '<p style="color:#94a3b8;grid-column:1/-1;text-align:center;padding:20px">لا توجد صور أو فيديوهات في هذه المحادثة بعد.</p>';
+    grid.innerHTML = '<p style="color:#94a3b8;grid-column:1/-1;text-align:center;padding:30px">لا توجد صور أو فيديوهات في هذه المحادثة بعد.</p>';
   }
   imgs.forEach((im, i) => {
-    grid.innerHTML += `<div style="background:#1e293b;border-radius:10px;overflow:hidden"><img src="${im.src}" style="width:100%;height:140px;object-fit:cover" onclick="openLightbox('image', '${im.src}')"><a href="${im.src}" download="img_${i+1}.png" target="_blank" style="display:block;text-align:center;padding:6px;background:#0284c7;color:#fff;text-decoration:none;font-size:12px">⬇️ تحميل</a></div>`;
+    grid.innerHTML += `<div style="background:var(--bg-app);border-radius:12px;overflow:hidden;border:1px solid var(--border-color)"><img src="${im.src}" style="width:100%;height:140px;object-fit:cover" onclick="openLightbox('image', '${im.src}')"><a href="${im.src}" download="img_${i+1}.png" target="_blank" style="display:block;text-align:center;padding:8px;background:#0284c7;color:#fff;text-decoration:none;font-size:12px;font-weight:bold">⬇️ تحميل الصورة</a></div>`;
   });
   vids.forEach((vd, i) => {
-    grid.innerHTML += `<div style="background:#1e293b;border-radius:10px;overflow:hidden"><video src="${vd.src}" style="width:100%;height:140px" onclick="openLightbox('video', '${vd.src}')"></video><a href="${vd.src}" download="vid_${i+1}.mp4" target="_blank" style="display:block;text-align:center;padding:6px;background:#059669;color:#fff;text-decoration:none;font-size:12px">⬇️ تحميل</a></div>`;
+    grid.innerHTML += `<div style="background:var(--bg-app);border-radius:12px;overflow:hidden;border:1px solid var(--border-color)"><video src="${vd.src}" style="width:100%;height:140px" onclick="openLightbox('video', '${vd.src}')"></video><a href="${vd.src}" download="vid_${i+1}.mp4" target="_blank" style="display:block;text-align:center;padding:8px;background:#059669;color:#fff;text-decoration:none;font-size:12px;font-weight:bold">⬇️ تحميل الفيديو</a></div>`;
   });
   document.getElementById('galleryModal').style.display = 'block';
+}
+
+function quickSend(txt) {
+  document.getElementById('msgInput').value = txt;
+  document.getElementById('sendBtn').click();
 }
 
 function appendBubble(sender, text, imgUrl, vidUrl) {
@@ -228,7 +282,7 @@ async function sendMsg(e) {
   document.getElementById('pdfFile').value = '';
   showAttached();
 
-  const aiBubble = appendBubble('ai', '⏳ جاري المعالجة...');
+  const aiBubble = appendBubble('ai', '⏳ جاري المعالجة والفحص...');
   try {
     const res = await fetch('/chat', { method: 'POST', body: fd });
     const data = await res.json();
@@ -257,4 +311,4 @@ async function sendMsg(e) {
 </script>
 </body>
 </html>
-"""
+'''
