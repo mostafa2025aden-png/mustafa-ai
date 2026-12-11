@@ -25,48 +25,57 @@ def read_url(u):
 
 def web_search(q):
     results = []
-    queries = [q]
-    if q == "اليمن":
-        queries = ["اليمن", "Yemen", "عدن", "صنعاء", "الذهب"]
-    elif not any(k in q for k in ["Yemen", "عدن", "صنعاء", "الذهب"]):
-        queries = [q, "اليمن", "Yemen", "عدن", "صنعاء", "الذهب"]
-
     seen_links = set()
-    for query_term in queries:
-        try:
-            url = "https://html.duckduckgo.com/html/"
-            params = {"q": query_term}
-            headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"}
-            r = requests.get(url, params=params, headers=headers, timeout=12)
-            if r.status_code == 200:
-                # استخراج العناوين والمقتطفات باستخدام تعبيرات منتظمة دقيقة لـ DuckDuckGo HTML
-                snippets = re.findall(r'<a[^>]*class="result__snippet"[^>]*>(.*?)</a>', r.text, re.S)
-                titles = re.findall(r'<a[^>]*class="result__url"[^>]*>(.*?)</a>', r.text, re.S)
-                hrefs = re.findall(r'<a[^>]*class="result__url"[^>]*href="([^"]+)"', r.text, re.S)
+    try:
+        url = "https://html.duckduckgo.com/html/"
+        params = {"q": q}
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"}
+        r = requests.get(url, params=params, headers=headers, timeout=4)
+        if r.status_code == 200:
+            snippets = re.findall(r'<a[^>]*class="result__snippet"[^>]*>(.*?)</a>', r.text, re.S)
+            titles = re.findall(r'<a[^>]*class="result__url"[^>]*>(.*?)</a>', r.text, re.S)
+            hrefs = re.findall(r'<a[^>]*class="result__url"[^>]*href="([^"]+)"', r.text, re.S)
+            
+            for i in range(min(6, len(snippets))):
+                clean_title = re.sub(r'<[^>]+>', '', titles[i]).strip() if i < len(titles) else "بدون عنوان"
+                clean_snippet = re.sub(r'<[^>]+>', '', snippets[i]).strip()
+                link = hrefs[i] if i < len(hrefs) else ""
+                if link.startswith("//duckduckgo.com/l/?uddg="):
+                    parsed_url = urllib.parse.urlparse(link)
+                    qs = urllib.parse.parse_qs(parsed_url.query)
+                    if "uddg" in qs:
+                        link = qs["uddg"][0]
                 
-                for i in range(min(6, len(snippets))):
-                    clean_title = re.sub(r'<[^>]+>', '', titles[i]).strip() if i < len(titles) else "بدون عنوان"
-                    clean_snippet = re.sub(r'<[^>]+>', '', snippets[i]).strip()
-                    link = hrefs[i] if i < len(hrefs) else ""
-                    if link.startswith("//duckduckgo.com/l/?uddg="):
-                        parsed_url = urllib.parse.urlparse(link)
-                        qs = urllib.parse.parse_qs(parsed_url.query)
-                        if "uddg" in qs:
-                            link = qs["uddg"][0]
-                    
-                    if link and link not in seen_links:
-                        seen_links.add(link)
-                        results.append(f"📌 العنوان: {clean_title}\n📝 المقتطف: {clean_snippet}\n🔗 الرابط: {link}")
+                if link and link not in seen_links:
+                    seen_links.add(link)
+                    results.append(f"📌 العنوان: {clean_title}\n📝 المقتطف: {clean_snippet}\n🔗 الرابط: {link}")
+    except Exception:
+        pass
+
+    # Fallback سريع لـ Google News RSS إذا حظر DuckDuckGo سيرفر Render
+    if not results:
+        try:
+            rss_url = f"https://news.google.com/rss/search?q={urllib.parse.quote(q)}&hl=ar&gl=YE&ceid=YE:ar"
+            r_rss = requests.get(rss_url, headers=H, timeout=4)
+            if r_rss.status_code == 200:
+                root = ET.fromstring(r_rss.content)
+                for item in root.findall(".//item")[:6]:
+                    title_elem = item.find("title")
+                    link_elem = item.find("link")
+                    pub_date = item.find("pubDate")
+                    title_text = title_elem.text if title_elem is not None and title_elem.text else "بدون عنوان"
+                    link_text = link_elem.text if link_elem is not None and link_elem.text else ""
+                    date_text = pub_date.text if pub_date is not None and pub_date.text else ""
+                    if link_text and link_text not in seen_links:
+                        seen_links.add(link_text)
+                        results.append(f"📌 العنوان: {title_text}\n📝 تاريخ النشر: {date_text}\n🔗 الرابط: {link_text}")
         except Exception:
-            continue
-        if len(results) >= 6:
-            break
+            pass
 
     if results:
         return "\n---\n".join(results[:6])
     
-    # Fallback to Google Custom Search or Serper / fallback text
-    return "تعذر جلب نتائج بحث نصية مباشرة عبر DuckDuckGo HTML."
+    return "تعذر جلب نتائج بحث نصية مباشرة."
 
 def run_python(code):
     buf = io.StringIO()
