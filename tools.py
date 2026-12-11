@@ -31,29 +31,44 @@ def web_search(q):
         r = requests.get(rss_url, headers=H, timeout=15)
         if r.status_code == 200:
             root = ET.fromstring(r.text)
-            for item in root.findall('.//item')[:6]:
+            from email.utils import parsedate_to_datetime
+            now_utc = datetime.now(timezone.utc)
+            
+            items_list = []
+            for item in root.findall('.//item'):
                 title = item.find('title').text if item.find('title') is not None else ""
-                pub_date = item.find('pubDate').text if item.find('pubDate') is not None else ""
+                pub_date_str = item.find('pubDate').text if item.find('pubDate') is not None else ""
                 link = item.find('link').text if item.find('link') is not None else ""
-                results.append(f"العنوان: {title}\nالتاريخ: {pub_date}\nالرابط: {link}")
-    except Exception:
-        pass
-
-    try:
-        d = "lite." + "duckduckgo." + "com/lite/"
-        r = requests.post(f"https://{d}", data={"q": q}, headers=H, timeout=15)
-        sn = re.findall(r"result-snippet'>(.*?)</td>", r.text, re.S)
-        lk = re.findall(r"result-link' href='(.*?)'", r.text)
-        for i in range(min(6, len(sn))):
-            snippet = re.sub(r"<[^>]+>", "", sn[i]).strip()
-            link = lk[i] if i < len(lk) else ""
-            results.append(f"النتيجة: {snippet}\nالرابط: {link}")
-    except Exception:
+                
+                dt = None
+                try:
+                    dt = parsedate_to_datetime(pub_date_str)
+                except Exception:
+                    pass
+                
+                items_list.append((dt, title, pub_date_str, link))
+            
+            # Sort by datetime descending (newest first)
+            items_list.sort(key=lambda x: x[0] if x[0] else datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+            
+            filtered_count = 0
+            for dt, title, pub_date_str, link in items_list:
+                if dt:
+                    diff_hours = (now_utc - dt).total_seconds() / 3600.0
+                    # Filter: within last 24 hours AND not older than Dec 11, 2026 (or current day)
+                    min_date = datetime(2026, 12, 11, tzinfo=timezone.utc)
+                    if 0 <= diff_hours <= 24 and dt >= min_date:
+                        local_time = dt.astimezone().strftime("%I:%M %p")
+                        results.append(f"العنوان: {title}\nالتاريخ والوقت: {pub_date_str} (الساعة المحلية: {local_time})\nالرابط: {link}")
+                        filtered_count += 1
+                        if filtered_count >= 5:
+                            break
+    except Exception as e:
         pass
 
     if results:
-        return "\n---\n".join(results[:6])
-    return "لم تتوفر نتائج بحث حية."
+        return "\n---\n".join(results)
+    return "ما في خبر جديد اليوم"
 
 def run_python(code):
     buf = io.StringIO()
