@@ -27,6 +27,14 @@ def web_search(q):
     results = []
     seen_links = set()
     try:
+        url = "https://r.jina.ai/https://www.google.com/search?q=" + urllib.parse.quote(q)
+        r = requests.get(url, headers=H, timeout=6)
+        if r.status_code == 200 and r.text.strip():
+            return r.text[:6000]
+    except Exception:
+        pass
+
+    try:
         url = "https://html.duckduckgo.com/html/"
         params = {"q": q}
         headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"}
@@ -52,7 +60,6 @@ def web_search(q):
     except Exception:
         pass
 
-    # Fallback سريع لـ Google News RSS إذا حظر DuckDuckGo سيرفر Render
     if not results:
         try:
             rss_url = f"https://news.google.com/rss/search?q={urllib.parse.quote(q)}&hl=ar&gl=YE&ceid=YE:ar"
