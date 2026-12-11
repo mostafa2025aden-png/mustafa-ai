@@ -28,10 +28,6 @@ def web_search(q):
     from datetime import datetime, timezone
     from email.utils import parsedate_to_datetime
     
-    # 3 مصادر RSS مختلفة:
-    # 1. أخبار اليمن بالعربي (عبر جوجل نيوز بالعربية)
-    # 2. أخبار اليمن بالإنجليزي (Yemen news)
-    # 3. أخبار العالم (Top Headlines)
     queries = [q]
     if q == "اليمن":
         queries = ["اليمن", "Yemen", "عدن", "صنعاء", "الذهب"]
@@ -74,14 +70,12 @@ def web_search(q):
             except Exception:
                 continue
 
-    # ترتيب العناصر من الأحدث إلى الأقدم حسب وقت النشر الحقيقي بـ GMT
     items_list.sort(key=lambda x: x[0] if x[0] else datetime.min.replace(tzinfo=timezone.utc), reverse=True)
 
     filtered_count = 0
     for dt, title, pub_date_str, link in items_list:
         if dt:
             diff_hours = (now_utc - dt).total_seconds() / 3600.0
-            # فلتر الـ 24 ساعة (مع السماح بفرق التوقيت البسيط وعدم الحذف الصارم إذا كان الخبر حديثاً)
             if -2 <= diff_hours <= 28:
                 gmt_time = dt.astimezone(timezone.utc).strftime("%Y-%m-%d | %I:%M %p GMT")
                 results.append(f"📌 العنوان: {title}\n🕒 وقت النشر: {gmt_time} (بتوقيت غرينتش)\n🔗 الرابط: {link}")
