@@ -25,68 +25,48 @@ def read_url(u):
 
 def web_search(q):
     results = []
-    from datetime import datetime, timezone
-    from email.utils import parsedate_to_datetime
-    
     queries = [q]
     if q == "اليمن":
         queries = ["اليمن", "Yemen", "عدن", "صنعاء", "الذهب"]
     elif not any(k in q for k in ["Yemen", "عدن", "صنعاء", "الذهب"]):
-        queries = [q, "Yemen", "عدن", "صنعاء", "الذهب"]
+        queries = [q, "اليمن", "Yemen", "عدن", "صنعاء", "الذهب"]
 
-    rss_urls = [
-        "https://news.google.com/rss/search?q={}&hl=ar&gl=YE&ceid=YE:ar",
-        "https://news.google.com/rss/search?q={}&hl=en&gl=US&ceid=US:en",
-        "https://news.google.com/rss?hl=en&gl=US&ceid=US:en"
-    ]
-
-    now_utc = datetime.now(timezone.utc)
     seen_links = set()
-    items_list = []
-
     for query_term in queries:
-        for rss_template in rss_urls:
-            try:
-                formatted_url = rss_template.format(urllib.parse.quote(query_term))
-                r = requests.get(formatted_url, headers=H, timeout=10)
-                if r.status_code == 200:
-                    root = ET.fromstring(r.text)
-                    for item in root.findall('.//item'):
-                        title = item.find('title').text if item.find('title') is not None else ""
-                        pub_date_str = item.find('pubDate').text if item.find('pubDate') is not None else ""
-                        link = item.find('link').text if item.find('link') is not None else ""
-                        
-                        if link in seen_links:
-                            continue
+        try:
+            url = "https://html.duckduckgo.com/html/"
+            params = {"q": query_term}
+            headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"}
+            r = requests.get(url, params=params, headers=headers, timeout=12)
+            if r.status_code == 200:
+                # استخراج العناوين والمقتطفات باستخدام تعبيرات منتظمة دقيقة لـ DuckDuckGo HTML
+                snippets = re.findall(r'<a[^>]*class="result__snippet"[^>]*>(.*?)</a>', r.text, re.S)
+                titles = re.findall(r'<a[^>]*class="result__url"[^>]*>(.*?)</a>', r.text, re.S)
+                hrefs = re.findall(r'<a[^>]*class="result__url"[^>]*href="([^"]+)"', r.text, re.S)
+                
+                for i in range(min(6, len(snippets))):
+                    clean_title = re.sub(r'<[^>]+>', '', titles[i]).strip() if i < len(titles) else "بدون عنوان"
+                    clean_snippet = re.sub(r'<[^>]+>', '', snippets[i]).strip()
+                    link = hrefs[i] if i < len(hrefs) else ""
+                    if link.startswith("//duckduckgo.com/l/?uddg="):
+                        parsed_url = urllib.parse.urlparse(link)
+                        qs = urllib.parse.parse_qs(parsed_url.query)
+                        if "uddg" in qs:
+                            link = qs["uddg"][0]
+                    
+                    if link and link not in seen_links:
                         seen_links.add(link)
-                        
-                        dt = None
-                        try:
-                            dt = parsedate_to_datetime(pub_date_str)
-                        except Exception:
-                            pass
-                        
-                        items_list.append((dt, title, pub_date_str, link))
-            except Exception:
-                continue
-
-    items_list.sort(key=lambda x: x[0] if x[0] else datetime.min.replace(tzinfo=timezone.utc), reverse=True)
-
-    filtered_count = 0
-    for dt, title, pub_date_str, link in items_list:
-        if dt:
-            diff_hours = (now_utc - dt).total_seconds() / 3600.0
-            if -2 <= diff_hours <= 28:
-                gmt_time = dt.astimezone(timezone.utc).strftime("%Y-%m-%d | %I:%M %p GMT")
-                results.append(f"📌 العنوان: {title}\n🕒 وقت النشر: {gmt_time} (بتوقيت غرينتش)\n🔗 الرابط: {link}")
-                filtered_count += 1
-                if filtered_count >= 5:
-                    break
+                        results.append(f"📌 العنوان: {clean_title}\n📝 المقتطف: {clean_snippet}\n🔗 الرابط: {link}")
+        except Exception:
+            continue
+        if len(results) >= 6:
+            break
 
     if results:
-        return "\n---\n".join(results)
+        return "\n---\n".join(results[:6])
     
-    return "ما في خبر جديد اليوم بعد فحص جميع مصادر RSS والكلمات البديلة (اليمن، Yemen، عدن، صنعاء، الذهب)."
+    # Fallback to Google Custom Search or Serper / fallback text
+    return "تعذر جلب نتائج بحث نصية مباشرة عبر DuckDuckGo HTML."
 
 def run_python(code):
     buf = io.StringIO()
