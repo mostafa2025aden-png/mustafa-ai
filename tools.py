@@ -25,50 +25,74 @@ def read_url(u):
 
 def web_search(q):
     results = []
-    try:
-        encoded_q = urllib.parse.quote(q)
-        rss_url = f"https://news.google.com/rss/search?q={encoded_q}&hl=ar&gl=YE&ceid=YE:ar"
-        r = requests.get(rss_url, headers=H, timeout=15)
-        if r.status_code == 200:
-            root = ET.fromstring(r.text)
-            from email.utils import parsedate_to_datetime
-            now_utc = datetime.now(timezone.utc)
-            
-            items_list = []
-            for item in root.findall('.//item'):
-                title = item.find('title').text if item.find('title') is not None else ""
-                pub_date_str = item.find('pubDate').text if item.find('pubDate') is not None else ""
-                link = item.find('link').text if item.find('link') is not None else ""
-                
-                dt = None
-                try:
-                    dt = parsedate_to_datetime(pub_date_str)
-                except Exception:
-                    pass
-                
-                items_list.append((dt, title, pub_date_str, link))
-            
-            # Sort by datetime descending (newest first)
-            items_list.sort(key=lambda x: x[0] if x[0] else datetime.min.replace(tzinfo=timezone.utc), reverse=True)
-            
-            filtered_count = 0
-            for dt, title, pub_date_str, link in items_list:
-                if dt:
-                    diff_hours = (now_utc - dt).total_seconds() / 3600.0
-                    # Filter: within last 24 hours AND not older than Dec 11, 2026 (or current day)
-                    min_date = datetime(2026, 12, 11, tzinfo=timezone.utc)
-                    if 0 <= diff_hours <= 24 and dt >= min_date:
-                        local_time = dt.astimezone().strftime("%I:%M %p")
-                        results.append(f"العنوان: {title}\nالتاريخ والوقت: {pub_date_str} (الساعة المحلية: {local_time})\nالرابط: {link}")
-                        filtered_count += 1
-                        if filtered_count >= 5:
-                            break
-    except Exception as e:
-        pass
+    from datetime import datetime, timezone
+    from email.utils import parsedate_to_datetime
+    
+    # 3 مصادر RSS مختلفة:
+    # 1. أخبار اليمن بالعربي (عبر جوجل نيوز بالعربية)
+    # 2. أخبار اليمن بالإنجليزي (Yemen news)
+    # 3. أخبار العالم (Top Headlines)
+    queries = [q]
+    if q == "اليمن":
+        queries = ["اليمن", "Yemen", "عدن", "صنعاء", "الذهب"]
+    elif not any(k in q for k in ["Yemen", "عدن", "صنعاء", "الذهب"]):
+        queries = [q, "Yemen", "عدن", "صنعاء", "الذهب"]
+
+    rss_urls = [
+        "https://news.google.com/rss/search?q={}&hl=ar&gl=YE&ceid=YE:ar",
+        "https://news.google.com/rss/search?q={}&hl=en&gl=US&ceid=US:en",
+        "https://news.google.com/rss?hl=en&gl=US&ceid=US:en"
+    ]
+
+    now_utc = datetime.now(timezone.utc)
+    seen_links = set()
+    items_list = []
+
+    for query_term in queries:
+        for rss_template in rss_urls:
+            try:
+                formatted_url = rss_template.format(urllib.parse.quote(query_term))
+                r = requests.get(formatted_url, headers=H, timeout=10)
+                if r.status_code == 200:
+                    root = ET.fromstring(r.text)
+                    for item in root.findall('.//item'):
+                        title = item.find('title').text if item.find('title') is not None else ""
+                        pub_date_str = item.find('pubDate').text if item.find('pubDate') is not None else ""
+                        link = item.find('link').text if item.find('link') is not None else ""
+                        
+                        if link in seen_links:
+                            continue
+                        seen_links.add(link)
+                        
+                        dt = None
+                        try:
+                            dt = parsedate_to_datetime(pub_date_str)
+                        except Exception:
+                            pass
+                        
+                        items_list.append((dt, title, pub_date_str, link))
+            except Exception:
+                continue
+
+    # ترتيب العناصر من الأحدث إلى الأقدم حسب وقت النشر الحقيقي بـ GMT
+    items_list.sort(key=lambda x: x[0] if x[0] else datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+
+    filtered_count = 0
+    for dt, title, pub_date_str, link in items_list:
+        if dt:
+            diff_hours = (now_utc - dt).total_seconds() / 3600.0
+            # فلتر الـ 24 ساعة (مع السماح بفرق التوقيت البسيط وعدم الحذف الصارم إذا كان الخبر حديثاً)
+            if -2 <= diff_hours <= 28:
+                gmt_time = dt.astimezone(timezone.utc).strftime("%Y-%m-%d | %I:%M %p GMT")
+                results.append(f"📌 العنوان: {title}\n🕒 وقت النشر: {gmt_time} (بتوقيت غرينتش)\n🔗 الرابط: {link}")
+                filtered_count += 1
+                if filtered_count >= 5:
+                    break
 
     if results:
         return "\n---\n".join(results)
-    return "ما في خبر جديد اليوم"
+    
+    return "ما في خبر جديد اليوم بعد فحص جميع مصادر RSS والكلمات البديلة (اليمن، Yemen، عدن، صنعاء، الذهب)."
 
 def run_python(code):
     buf = io.StringIO()
