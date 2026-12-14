@@ -1,0 +1,457 @@
+import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64
+from pypdf import PdfReader
+from PIL import Image, ImageDraw, ImageFont
+import arabic_reshaper
+from bidi.algorithm import get_display
+
+FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+H = {"User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"}
+
+def read_pdf(file_stream):
+    try:
+        reader = PdfReader(file_stream)
+        text = "\n".join([p.extract_text() or "" for p in reader.pages[:15]])
+        return text[:6000] if text.strip() else "ملف PDF فارغ أو عبارة عن صور ممسوحة."
+    except Exception as e:
+        return f"خطأ في قراءة PDF: {e}"
+
+def read_url(u):
+    try:
+        r = requests.get(u, headers=H, timeout=15)
+        t = re.sub(r"<(script|style).*?>.*?</\1>", "", r.text, flags=re.S)
+        return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", t)).strip()[:4500]
+    except Exception as e:
+        return f"تعذر فتح الرابط: {e}"
+
+def web_search(q):
+    results = []
+    seen_links = set()
+    try:
+        url = "https://r.jina.ai/https://www.google.com/search?q=" + urllib.parse.quote(q)
+        r = requests.get(url, headers=H, timeout=6)
+        if r.status_code == 200 and r.text.strip():
+            return r.text[:6000]
+    except Exception:
+        pass
+
+    try:
+        url = "https://html.duckduckgo.com/html/"
+        params = {"q": q}
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"}
+        r = requests.get(url, params=params, headers=headers, timeout=4)
+        if r.status_code == 200:
+            snippets = re.findall(r'<a[^>]*class="result__snippet"[^>]*>(.*?)</a>', r.text, re.S)
+            titles = re.findall(r'<a[^>]*class="result__url"[^>]*>(.*?)</a>', r.text, re.S)
+            hrefs = re.findall(r'<a[^>]*class="result__url"[^>]*href="([^"]+)"', r.text, re.S)
+            
+            for i in range(min(6, len(snippets))):
+                clean_title = re.sub(r'<[^>]+>', '', titles[i]).strip() if i < len(titles) else "بدون عنوان"
+                clean_snippet = re.sub(r'<[^>]+>', '', snippets[i]).strip()
+                link = hrefs[i] if i < len(hrefs) else ""
+                if link.startswith("//duckduckgo.com/l/?uddg="):
+                    parsed_url = urllib.parse.urlparse(link)
+                    qs = urllib.parse.parse_qs(parsed_url.query)
+                    if "uddg" in qs:
+                        link = qs["uddg"][0]
+                
+                if link and link not in seen_links:
+                    seen_links.add(link)
+                    results.append(f"📌 العنوان: {clean_title}\n📝 المقتطف: {clean_snippet}\n🔗 الرابط: {link}")
+    except Exception:
+        pass
+
+    if not results:
+        try:
+            rss_url = f"https://news.google.com/rss/search?q={urllib.parse.quote(q)}&hl=ar&gl=YE&ceid=YE:ar"
+            r_rss = requests.get(rss_url, headers=H, timeout=4)
+            if r_rss.status_code == 200:
+                root = ET.fromstring(r_rss.content)
+                for item in root.findall(".//item")[:6]:
+                    title_elem = item.find("title")
+                    link_elem = item.find("link")
+                    pub_date = item.find("pubDate")
+                    title_text = title_elem.text if title_elem is not None and title_elem.text else "بدون عنوان"
+                    link_text = link_elem.text if link_elem is not None and link_elem.text else ""
+                    date_text = pub_date.text if pub_date is not None and pub_date.text else ""
+                    if link_text and link_text not in seen_links:
+                        seen_links.add(link_text)
+                        results.append(f"📌 العنوان: {title_text}\n📝 تاريخ النشر: {date_text}\n🔗 الرابط: {link_text}")
+        except Exception:
+            pass
+
+    if results:
+        return "\n---\n".join(results[:6])
+    
+    return "تعذر جلب نتائج بحث نصية مباشرة."
+
+def run_python(code):
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            exec(code, {"__builtins__": {"print": print, "range": range, "len": len, "sum": sum, "min": min, "max": max, "round": round, "abs": abs, "int": int, "float": float, "str": str, "list": list, "dict": dict, "sorted": sorted}})
+        return buf.getvalue().strip() or "تم التنفيذ بنجاح بدون مخرجات نصية."
+    except Exception as e:
+        return f"خطأ برمجي: {e}"
+
+def make_tts(text):
+    clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", text)).strip()[:450]
+    os.makedirs("static/outputs", exist_ok=True)
+    fn = f"tts_{int(time.time())}.mp3"
+    fp = os.path.join("static", "outputs", fn)
+    
+    api_key = os.environ.get("GEMINI_API_KEY")
+    success = False
+    if api_key:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateAudio?key={api_key}"
+            headers = {"Content-Type": "application/json"}
+            payload = {
+                "contents": [{"parts": [{"text": clean}]}],
+                "audioConfig": {"audioEncoding": "MP3"}
+            }
+            res = requests.post(url, json=payload, headers=headers, timeout=20)
+            if res.status_code == 200:
+                data = res.json()
+                audio_content = None
+                try:
+                    candidate = data.get("candidates", [])[0]
+                    part = candidate.get("content", {}).get("parts", [])[0]
+                    if "inlineData" in part:
+                        audio_content = base64.b64decode(part["inlineData"]["data"])
+                    elif "audioBytes" in part:
+                        audio_content = base64.b64decode(part["audioBytes"])
+                except Exception:
+                    pass
+                
+                if audio_content:
+                    with open(fp, "wb") as f:
+                        f.write(audio_content)
+                    success = True
+        except Exception:
+            pass
+
+    if not success:
+        try:
+            from gtts import gTTS
+            tts = gTTS(text=clean, lang='ar')
+            tts.save(fp)
+            success = True
+        except Exception:
+            pass
+
+    if not success:
+        subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", fp], check=True)
+
+    return f"/static/outputs/{fn}"
+
+def get_ar_font(size=46):
+    fp = "/tmp/ar_font.ttf"
+    if not os.path.exists(fp):
+        u = "raw." + "githubusercontent." + "com/google/fonts/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf"
+        r = requests.get(f"https://{u}", timeout=20)
+        if r.status_code == 200: open(fp, "wb").write(r.content)
+    return ImageFont.truetype(fp, size) if os.path.exists(fp) else ImageFont.load_default()
+
+def make_image(prompt, overlay_text="", width=1536, height=1536):
+    os.makedirs("static/outputs", exist_ok=True)
+    ts = int(time.time())
+    fn = f"img_{ts}.jpg"
+    fp = os.path.join("static", "outputs", fn)
+    
+    lower_prompt = prompt.lower()
+    if "for_blog_article" in lower_prompt:
+        clean_prompt = prompt.replace("FOR_BLOG_ARTICLE", "").replace("for_blog_article", "").strip()
+        enhanced_prompt = f"{clean_prompt}, highly detailed, professional photography, cinematic composition, ultra sharp focus, 8k resolution, photorealistic masterwork, dramatic lighting, clean professional commercial photography, no people"
+    else:
+        enhanced_prompt = f"{prompt}, highly detailed, professional photography, cinematic composition, ultra sharp focus, 8k resolution, photorealistic masterwork, dramatic lighting, clean professional commercial photography"
+
+    api_key = os.environ.get("GEMINI_API_KEY")
+    success = False
+    
+    # 1. Try Google Imagen API الرسمي
+    if api_key:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key={api_key}"
+            headers = {"Content-Type": "application/json"}
+            payload = {
+                "instances": [{"prompt": enhanced_prompt}],
+                "parameters": {
+                    "sampleCount": 1,
+                    "aspectRatio": "1:1"
+                }
+            }
+            res = requests.post(url, json=payload, headers=headers, timeout=25)
+            if res.status_code == 200:
+                data = res.json()
+                predictions = data.get("predictions", [])
+                if predictions and "bytesBase64Encoded" in predictions[0]:
+                    img_bytes = base64.b64decode(predictions[0]["bytesBase64Encoded"])
+                    if len(img_bytes) > 15 * 1024:
+                        with open(fp, "wb") as f:
+                            f.write(img_bytes)
+                        success = True
+        except Exception:
+            pass
+
+    # 2. Fallback to Pollinations with model check / retry
+    if not success:
+        models_to_try = ["flux", "turbo"]
+        for model in models_to_try:
+            try:
+                encoded_prompt = urllib.parse.quote(enhanced_prompt[:500])
+                direct_url = f"https://pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model={model}&nologo=true&seed={ts}"
+                r = requests.get(direct_url, headers=H, timeout=30)
+                if r.status_code == 200 and len(r.content) > 15 * 1024:
+                    with open(fp, "wb") as f:
+                        f.write(r.content)
+                    success = True
+                    break
+            except Exception:
+                continue
+
+    if success:
+        return f"/static/outputs/{fn}"
+    
+    # Ultimate fallback direct URL
+    return f"https://pollinations.ai/prompt/{urllib.parse.quote(enhanced_prompt[:300])}?width={width}&height={height}&model=flux&nologo=true"
+
+def make_video(script, prompt):
+    os.makedirs("static/outputs", exist_ok=True)
+    ts = int(time.time())
+    clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", script)).strip()
+    aud = os.path.join("static", "outputs", f"tmp_a_{ts}.mp3")
+    vname = f"vid_{ts}.mp4"
+    vpath = os.path.join("static", "outputs", vname)
+    p = "image." + "pollinations." + "ai/prompt"
+    
+    subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", aud], check=True)
+    
+    clips, temps = [], [aud]
+    angles = ["cinematic wide shot", "dynamic close up", "dramatic lighting angle"]
+    for i, ang in enumerate(angles):
+        ip = os.path.join("static", "outputs", f"tmp_i_{ts}_{i}.jpg")
+        cp = os.path.join("static", "outputs", f"tmp_c_{ts}_{i}.mp4")
+        temps.extend([ip, cp])
+        r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:45])}%20{urllib.parse.quote(ang)}?width=1024&height=1024&nologo=true&seed={ts+i*7}", headers=H, timeout=60)
+        open(ip, "wb").write(r.content)
+        vf = "scale=1024:1024,zoompan=z='min(zoom+0.0015,1.15)':d=75:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1024x1024"
+        subprocess.run([FFMPEG, "-y", "-i", ip, "-vf", vf, "-t", "2.5", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", cp], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        clips.append(cp)
+    lf = os.path.join("static", "outputs", f"tmp_l_{ts}.txt")
+    temps.append(lf)
+    open(lf, "w").writelines([f"file '{os.path.abspath(c)}'\n" for c in clips])
+    subprocess.run([FFMPEG, "-y", "-f", "concat", "-safe", "0", "-i", lf, "-i", aud, "-c:v", "copy", "-c:a", "aac", "-shortest", vpath], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for f in temps:
+        if os.path.exists(f): os.remove(f)
+    return f"/static/outputs/{vname}"
+
+def _get_blogger_token():
+    client_id = (os.environ.get("BLOGGER_CLIENT_ID") or "").strip()
+    client_secret = (os.environ.get("BLOGGER_CLIENT_SECRET") or "").strip()
+    refresh_token = (os.environ.get("BLOGGER_REFRESH_TOKEN") or "").strip()
+    if not all([client_id, client_secret, refresh_token]):
+        return None, "خطأ: متغيرات البيئة الخاصة بـ Blogger غير مكتملة (BLOGGER_CLIENT_ID, BLOGGER_CLIENT_SECRET, BLOGGER_REFRESH_TOKEN)."
+    token_url = "https://oauth2.googleapis.com/token"
+    token_data = {
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "refresh_token": refresh_token,
+        "grant_type": "refresh_token"
+    }
+    try:
+        tr = requests.post(token_url, data=token_data, timeout=15)
+        if tr.status_code != 200:
+            return None, f"فشل تجديد توكن البلوجر: {tr.text}"
+        access_token = tr.json().get("access_token")
+        if not access_token:
+            return None, f"فشل الحصول على access_token من استجابة جوجل: {tr.text}"
+        return access_token, None
+    except Exception as e:
+        return None, f"خطأ أثناء الاتصال بمزود التوكن: {e}"
+
+def blogger_manager(action, title="", content="", labels="", post_id="", image_url="", image_b64=""):
+    blog_id = (os.environ.get("BLOG_ID") or "").strip()
+    if not blog_id:
+        return "خطأ: متغير البيئة BLOG_ID غير معرف."
+
+    access_token, err = _get_blogger_token()
+    if err:
+        return err
+
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json"
+    }
+    api_base = f"https://www.googleapis.com/blogger/v3/blogs/{blog_id}/posts"
+
+    final_image_src = ""
+    if image_url:
+        final_image_src = image_url.strip()
+    elif image_b64:
+        final_image_src = image_b64.strip()
+
+    image_html = ""
+    if final_image_src:
+        alt_text = title.strip() if title else "صورة المقال"
+        caption_text = title.strip() if title else "صورة توضيحية"
+        image_html = f'<figure style="margin:0 0 20px 0;text-align:center;"><img src="{final_image_src}" alt="{alt_text}" style="width:100%;max-width:720px;border-radius:12px;"><figcaption style="color:#666;font-size:14px;margin-top:6px;">{caption_text}</figcaption></figure>\n'
+
+    try:
+        if action == "post":
+            full_content = image_html + content
+            payload = {
+                "title": title,
+                "content": full_content,
+                "labels": [l.strip() for l in labels.split(",") if l.strip()] if labels else []
+            }
+            res = requests.post(api_base, headers=headers, json=payload, timeout=20)
+            if res.status_code in (200, 201):
+                data = res.json()
+                return f"تم نشر المقال بنجاح! الرابط: {data.get('url', 'غير متوفر')}"
+            return f"فشل نشر المقال: {res.text}"
+
+        elif action == "list":
+            all_posts = []
+            page_token = None
+            while True:
+                params = {"maxResults": 100}
+                if page_token:
+                    params["pageToken"] = page_token
+                res = requests.get(api_base, headers=headers, params=params, timeout=20)
+                if res.status_code != 200:
+                    return f"فشل جلب المقالات: {res.text}"
+                data = res.json()
+                items = data.get("items", [])
+                all_posts.extend(items)
+                page_token = data.get("nextPageToken")
+                if not page_token or not items:
+                    break
+            
+            total_count = len(all_posts)
+            if total_count == 0:
+                return "لا توجد مقالات منشورة في المدونة."
+            
+            out = [f"العدد الكلي الدقيق للمقالات: {total_count}\nقائمة المقالات:"]
+            for idx, p in enumerate(all_posts, 1):
+                out.append(f"{idx}. الرقم (ID): {p.get('id')} | العنوان: {p.get('title')} | الرابط: {p.get('url')}")
+            return "\n".join(out)
+
+        elif action == "get":
+            if not post_id:
+                return "خطأ: يجب تحديد معرف المقال (post_id) لجلب تفاصيله."
+            res = requests.get(f"{api_base}/{post_id}", headers=headers, timeout=20)
+            if res.status_code == 200:
+                p = res.json()
+                t = p.get('title', '')
+                c = p.get('content', '')
+                lbls = ", ".join(p.get('labels', []))
+                return f"العنوان: {t}\nالتصنيفات: {lbls}\nمحتوى المقال:\n{c}"
+            return f"فشل جلب تفاصيل المقال: {res.text}"
+
+        elif action == "update":
+            if not post_id:
+                return "خطأ: يجب تحديد معرف المقال (post_id) لتعديله."
+            payload = {}
+            if title: payload["title"] = title
+            if content:
+                full_content = image_html + content if image_html else content
+                payload["content"] = full_content
+            elif image_html:
+                get_res = requests.get(f"{api_base}/{post_id}", headers=headers, timeout=20)
+                if get_res.status_code == 200:
+                    old_content = get_res.json().get('content', '')
+                    payload["content"] = image_html + old_content
+            if labels: payload["labels"] = [l.strip() for l in labels.split(",") if l.strip()]
+            
+            res = requests.patch(f"{api_base}/{post_id}", headers=headers, json=payload, timeout=20)
+            if res.status_code == 200:
+                data = res.json()
+                return f"تم تعديل المقال بنجاح! الرابط: {data.get('url', 'غير متوفر')}"
+            return f"فشل تعديل المقال: {res.text}"
+        else:
+            return "عملية بلوجر غير معروفة (اختر: post, list, get, update)."
+    except Exception as e:
+        return f"خطأ في تنفيذ عملية Blogger API: {e}"
+
+def gsc_inspector(action, page_url=""):
+    access_token, err = _get_blogger_token()
+    if err:
+        return err
+
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json"
+    }
+
+    site_candidates = ["https://mustafa-guides.blogspot.com/", "sc-domain:mustafa-guides.blogspot.com"]
+
+    def _try_gsc_request(site_url):
+        encoded_site = urllib.parse.quote(site_url, safe='')
+        if action == "inspect":
+            if not page_url:
+                return False, "خطأ: يجب تحديد رابط الصفحة (page_url) لفحصها."
+            inspect_url = "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect"
+            payload = {
+                "inspectionUrl": page_url,
+                "siteUrl": site_url
+            }
+            res = requests.post(inspect_url, headers=headers, json=payload, timeout=20)
+            if res.status_code == 200:
+                data = res.json().get("inspectionResult", {})
+                status = data.get("indexStatusResult", {})
+                verdict = status.get("verdict", "غير معروف")
+                coverage = status.get("coverageState", "غير معروف")
+                last_crawl = status.get("lastCrawlTime", "غير متوفر")
+                return True, f"نتيجة فحص الرابط ({page_url}) بالنطاق ({site_url}):\n- الحالة العامة (Verdict): {verdict}\n- حالة الفهرسة (Coverage): {coverage}\n- آخر زحف (Last Crawl): {last_crawl}"
+            return False, res.text
+
+        elif action == "sitemap":
+            sitemap_target = page_url if page_url else f"https://mustafa-guides.blogspot.com/sitemap.xml"
+            sitemaps_api = f"https://www.googleapis.com/webmasters/v3/sites/{encoded_site}/sitemaps/{urllib.parse.quote(sitemap_target, safe='')}"
+            res = requests.put(sitemaps_api, headers=headers, timeout=20)
+            if res.status_code in (200, 204):
+                return True, f"تم إرسال خريطة الموقع بنجاح للنطاق ({site_url}): {sitemap_target}"
+            return False, res.text
+
+        elif action == "analytics":
+            query_api = f"https://www.googleapis.com/webmasters/v3/sites/{encoded_site}/searchAnalytics/query"
+            from datetime import datetime, timedelta
+            now = datetime.utcnow()
+            end_date = (now - timedelta(days=3)).strftime("%Y-%m-%d")
+            start_date = (now - timedelta(days=30)).strftime("%Y-%m-%d")
+            payload = {
+                "startDate": start_date,
+                "endDate": end_date,
+                "dimensions": ["query"],
+                "rowLimit": 15
+            }
+            res = requests.post(query_api, headers=headers, json=payload, timeout=20)
+            if res.status_code == 200:
+                rows = res.json().get("rows", [])
+                if not rows:
+                    return True, f"لا توجد بيانات أداء أو كلمات مفتاحية مسجلة بالنطاق ({site_url}) لهذه الفترة."
+                out = [f"أبرز الكلمات المفتاحية وأداء البحث (آخر 30 يوماً) بالنطاق ({site_url}):"]
+                for r in rows:
+                    q = r.get("keys", [""])[0]
+                    clicks = r.get("clicks", 0)
+                    impressions = r.get("impressions", 0)
+                    ctr = round(r.get("ctr", 0) * 100, 2)
+                    position = round(r.get("position", 0), 1)
+                    out.append(f"- الكلمة: {q} | النقرات: {clicks} | الظهور: {impressions} | نسبة النقر (CTR): {ctr}% | الترتيب: {position}")
+                return True, "\n".join(out)
+            return False, res.text
+        else:
+            return True, "عملية Search Console غير معروفة (اختر: inspect, sitemap, analytics)."
+
+    last_error = ""
+    for site_url in site_candidates:
+        try:
+            success, result = _try_gsc_request(site_url)
+            if success:
+                return result
+            else:
+                last_error = result
+        except Exception as e:
+            last_error = str(e)
+
+    return f"فشل تنفيذ طلب Search Console عبر جميع النطاقات المحتملة. آخر خطأ: {last_error}"
