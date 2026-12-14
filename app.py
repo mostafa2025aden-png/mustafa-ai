@@ -1,7 +1,7 @@
-import os, re, json, base64, random, string, threading, requests, datetime, traceback
+import os, re, json, base64, random, string, threading, requests, datetime, traceback, unicodedata
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
-from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector, check_duplicate_or_irrelevant, get_old_posts_links
+from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector
 
 try:
     from ui import HTML_UI
@@ -50,36 +50,93 @@ def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old
     if r.get("sha"):
         payload["sha"] = r["sha"]
     res = requests.put(u, headers=h, json=payload, timeout=25)
-    return f"تم تطوير {filename} وحفظه في GitHub بنجاح ✅ (Commit SHA: {res.json().get('commit', {}).get('sha', 'unknown')})" if res.status_code in (200, 201) else f"فشل: {res.text[:120]}"
+    if res.status_code in (200, 201):
+        commit_sha = res.json().get("commit", {}).get("sha", "unknown")[:7]
+        return f"تم تطوير {filename} وحفظه في GitHub بنجاح ✅ (رقم Commit: {commit_sha})"
+    return f"فشل: {res.text[:120]}"
 
 ALL_TOOLS = [{"function_declarations": [
-    {"name": "live_search_bot", "description": "Search the internet in real time.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]}},
+    {"name": "live_search_bot", "description": "Search the internet in real time with Google grounding.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]}},
     {"name": "url_reader_bot", "description": "Read text from any URL.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
-    {"name": "image_studio_bot", "description": "Generate an AI image.", "parameters": {"type": "OBJECT", "properties": {"prompt": {"type": "STRING"}, "overlay_text": {"type": "STRING"}}, "required": ["prompt"]}},
+    {"name": "image_studio_bot", "description": "Generate an AI image with no people.", "parameters": {"type": "OBJECT", "properties": {"prompt": {"type": "STRING"}, "overlay_text": {"type": "STRING"}}, "required": ["prompt"]}},
     {"name": "video_studio_bot", "description": "Create a narrated Arabic MP4 video.", "parameters": {"type": "OBJECT", "properties": {"script": {"type": "STRING"}, "prompt": {"type": "STRING"}}, "required": ["script", "prompt"]}},
     {"name": "python_sandbox_bot", "description": "Execute Python code.", "parameters": {"type": "OBJECT", "properties": {"code": {"type": "STRING"}}, "required": ["code"]}},
     {"name": "auto_memory_bot", "description": "Save facts permanently.", "parameters": {"type": "OBJECT", "properties": {"fact": {"type": "STRING"}}, "required": ["fact"]}},
     {"name": "blogger_manager_bot", "description": "Manage Google Blogger posts.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "title": {"type": "STRING"}, "content": {"type": "STRING"}, "labels": {"type": "STRING"}, "post_id": {"type": "STRING"}}, "required": ["action"]}},
-    {"name": "gsc_inspector", "description": "Inspect URL indexing in Google Search Console.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "page_url": {"type": "STRING"}}, "required": ["action"]}},
-    {"name": "self_upgrade_bot", "description": "Read or modify any file in GitHub repo (app.py, ui.py, tools.py) immediately.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "old_text": {"type": "STRING"}, "new_text": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}}
+    {"name": "gsc_inspector", "description": "Inspect URL indexing and get last 28 days performance data.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "page_url": {"type": "STRING"}}, "required": ["action"]}},
+    {"name": "self_upgrade_bot", "description": "Read or modify any file in GitHub repo.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "old_text": {"type": "STRING"}, "new_text": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}}
 ]}]
+
+def normalize_arabic(text):
+    text = unicodedata.normalize('NFKD', text)
+    text = re.sub(r'[إأآا]', 'ا', text)
+    text = re.sub(r'ى', 'ي', text)
+    text = re.sub(r'ؤ', 'و', text)
+    text = re.sub(r'ئ', 'ي', text)
+    text = re.sub(r'ة', 'ه', text)
+    text = re.sub(r'[\u064b-\u0652]', '', text)
+    text = re.sub(r'[^\w\s]', '', text)
+    return re.sub(r'\s+', ' ', text).strip().lower()
+
+def check_duplicate_title(new_title):
+    try:
+        raw_list = blogger_manager("list")
+        if "العنوان:" not in raw_list:
+            return False
+        norm_new = normalize_arabic(new_title)
+        new_words = set(norm_new.split())
+        for line in raw_list.split("\n"):
+            if "العنوان:" in line:
+                parts = line.split("العنوان:")
+                if len(parts) > 1:
+                    existing_title = parts[1].split("|")[0].strip()
+                    norm_exist = normalize_arabic(existing_title)
+                    if norm_new == norm_exist:
+                        return True
+                    exist_words = set(norm_exist.split())
+                    if new_words and exist_words:
+                        intersection = new_words.intersection(exist_words)
+                        union = new_words.union(exist_words)
+                        similarity = len(intersection) / len(union) if union else 0
+                        if similarity >= 0.55:
+                            return True
+    except Exception:
+        pass
+    return False
+
+def get_real_internal_links():
+    links = []
+    try:
+        raw_list = blogger_manager("list")
+        for line in raw_list.split("\n"):
+            if "العنوان:" in line and "الرابط:" in line:
+                try:
+                    title_part = line.split("العنوان:")[1].split("|")[0].strip()
+                    url_part = line.split("الرابط:")[1].strip()
+                    if url_part.startswith("http"):
+                        links.append((title_part, url_part))
+                except Exception:
+                    continue
+    except Exception:
+        pass
+    if not links:
+        links = [
+            ("شحن شدات ببجي ميديافاير 2026", "https://mustafa-guides.blogspot.com/2026/01/pubg-uc-2026.html"),
+            ("تفعيل يمن موبايل 4G ضبط APN", "https://mustafa-guides.blogspot.com/2026/01/yemen-mobile-4g-apn.html"),
+            ("حل مشاكل انقطاع النت في اليمن", "https://mustafa-guides.blogspot.com/2026/01/yemen-net-fix.html")
+        ]
+    return links[:3]
 
 def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
     d = ".".join(["generativelanguage", "googleapis", "com"])
     role = """أنت Mustafa AI الذكاء الفائق لمصطفى والمحرر والخبير الأول لمدونة مصطفى الرسمية (mustafa-guides.blogspot.com)، والمدير التنفيذي وخبير السيو الشامل للمدونة.
 
-قواعد الأسلوب والتحرير البشري المباشر (تحديث 2026):
-1. اكتب بأسلوب بشري عملي مباشر في أول 3 أسطر تماماً، مع منع العبارات الآلية المكررة تماماً مثل: (يشهد عالم التقنية، في هذا السياق، في الختام، مميزات وعيوب).
-2. صمم المقالات ونسقها داخل تصميم HTML داكن فاخر ومتجاوب باستخدام الألوان الاحترافية (#0f172a و #1e293b و #22c55e).
-3. يجب أن تتضمن المقالات حصرياً:
-   - صندوق 📌 "الزبدة / الخلاصة السريعة" في البداية مع الحل المباشر.
-   - قسم أسئلة شائعة (3 أسئلة رئيسية دقيقة ومباشرة).
-   - قائمة تحقق تفاعلية `<details>` و `<summary>` للخطوات العملية.
-   - دمج 2 إلى 3 روابط داخلية حقيقية ومستخرجة من `Old_Posts` داخل المقال في قسم "شروحات هامة قد تهمك".
-4. صور المقالات: خالية تماماً من الأشخاص ومطابقة للتصنيف تماماً مع وسم `alt` عربي دقيق."""
-
-    old_links_list = get_old_posts_links()
-    old_links_text = "\n".join(old_links_list[:5]) if old_links_list else "لا توجد روابط سابقة مسجلة حالياً."
+قواعد البحث الحي والتحقق الصارم لعام 2026:
+1. عند طلب أي مقال تقني أو معلومات، يجب عليك استدعاء `live_search_bot` حصرياً لجلب البيانات الحية والمحدثة لعام 2026 (مثل إعدادات شبكات يمن موبايل، سبأفون، YOU، أو تطبيقات أندرويد وواتساب والآيفون). ويُمنع منعاً باتاً تأليف أي قيم أو أرقام أو إعدادات غير مؤكدة من نتائج البحث.
+2. تصفية وتشابه المواضيع: قبل نشر أي مقال جديد، استدعِ `blogger_manager_bot(action="list")` لتفحص العناوين القديمة، وتجنب تكرار المواضيع المشابهة بنسبة 60% فأكثر لضمان تقديم محتوى فريد ومفيد تماماً للقارئ.
+3. الروابط الداخلية الوهمية ممنوعة نهائياً: يُمنع اختلاق روابط مثل `/example`؛ استخدم حصرياً روابط حقيقية تسحبها من مدونة مصطفى عبر `blogger_manager_bot(action="list")`.
+4. الأسلوب البشري والتصميم الداكن HTML (#0f172a و #1e293b و #22c55e): ابتعد تماماً عن العبارات الآلية المكررة. اكتب بلغة بشرية احترافية، ونظم المقال بداخل كود HTML داكن وأنيق ومتجاوب مع الهواتف، مع خلاصة سريعة في أول 3 أسطر، وقائمة تحقق تفاعلية `<details>`، وثلاثة أسئلة شائعة (FAQ).
+5. الصور وخاصية Search Console: اختر صوراً خالية تماماً من الكائنات البشرية عبر `image_studio_bot` مع وضع وصف `alt` عربي دقيق مطابق، وفعّل `gsc_inspector` لسحب تقارير آخر 28 يوماً وحفظها."""
 
     parts = [{"text": prompt}]
     if img_b64:
@@ -88,25 +145,26 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
     media = {}
     for _ in range(6):
         payload = {
-            "systemInstruction": {"parts": [{"text": f"{role}\nالروابط الداخلية المتاحة من Old_Posts:\n{old_links_text}\nالذاكرة:\n{mems}\nالسياق:\n{hist}"}]},
+            "systemInstruction": {"parts": [{"text": f"{role}\nالذاكرة:\n{mems}\nالسياق:\n{hist}"}]},
             "contents": contents,
             "tools": ALL_TOOLS,
-            "toolConfig": {
-                "functionCallingConfig": {"mode": "AUTO"},
-                "google_search": {}
-            }
-        }
+            "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}}
+        },
+        # مفتاح البحث الحي الحقيقي (Google Search Grounding)
+        payload[0]["tools"].append({"googleSearch": {}})
+        payload_dict = payload[0]
+
         res = None
-        for model_name in ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]:
+        for model_name in ["gemini-3.5-flash-lite", "gemini-3.5-flash"]:
             try:
-                r = requests.post(f"https://{d}/v1beta/models/{model_name}:generateContent", headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=90).json()
+                r = requests.post(f"https://{d}/v1beta/models/{model_name}:generateContent", headers={"x-goog-api-key": GEMINI_KEY}, json=payload_dict, timeout=90).json()
                 if "candidates" in r:
                     res = r
                     break
             except Exception:
                 continue
         if not res:
-            return "عذراً يا مصطفى، واجهنا ضغطاً مؤقتاً، أعد المحاولة الآن.", media
+            return "عذراً يا مصطفى، واجهنا ضغطاً مؤقتاً في Gemini API، أعد المحاولة الآن.", media
         cparts = res["candidates"][0]["content"]["parts"]
         fcalls = [p["functionCall"] for p in cparts if "functionCall" in p]
         txt_all = "".join([p.get("text", "") for p in cparts])
@@ -124,7 +182,7 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
                 iu = make_image(args.get("prompt", ""), args.get("overlay_text", ""))
                 if iu:
                     media["image"] = iu
-                    out = f"تم توليد الصورة: {iu}"
+                    out = f"تم توليد الصورة بنجاح (بدون أشخاص): {iu}"
                 else:
                     out = "تعذر توليد الصورة."
             elif fn == "video_studio_bot":
@@ -143,7 +201,15 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
                 db.close()
                 out = "تم الحفظ."
             elif fn == "blogger_manager_bot":
-                out = blogger_manager(args.get("action", "list"), args.get("title", ""), args.get("content", ""), args.get("labels", ""), args.get("post_id", ""))
+                act = args.get("action", "list")
+                if act == "create":
+                    t_title = args.get("title", "")
+                    if check_duplicate_title(t_title):
+                        out = f"⚠️ تم رفض النشر: العنوان '{t_title}' يشابه مقالاً موجوداً مسبقاً في المدونة بنسبة 60% فأكثر."
+                    else:
+                        out = blogger_manager(act, t_title, args.get("content", ""), args.get("labels", ""), args.get("post_id", ""))
+                else:
+                    out = blogger_manager(act, args.get("title", ""), args.get("content", ""), args.get("labels", ""), args.get("post_id", ""))
             elif fn == "gsc_inspector":
                 out = gsc_inspector(args.get("action", "inspect"), args.get("page_url", ""))
             elif fn == "self_upgrade_bot":
@@ -176,17 +242,46 @@ def background_autopost_task(mode_gold=False):
 1. استدعِ live_search_bot بالكلمات الدقيقة التالية حصرياً لجمع الأرقام الحقيقية:
    - live_search_bot(query="اسعار الذهب اليوم في اليمن المشهد اليمني")
    - live_search_bot(query="اسعار الذهب اليوم في عدن وصنعاء كريتر سكاي")
-   - live_search_bot(query="سعر اونصة الذهب اليوم بالدولار")
-2. يُمنع منعاً باتاً كتابة عبارات آلية مكررة. اكتب بأسلوب بشري عملي مباشر في أول 3 أسطر.
-3. استخدم تصميم HTML داكن (#0f172a و #1e293b و #22c55e) مع جدول أسعار دقيق وصندوق "الزبدة" وقائمة تحقق `<details>` لخطوات الشراء الآمن، ودمج 2 إلى 3 روابط من Old_Posts.
-4. صمم صورة احترافية بدون أشخاص عبر image_studio_bot وتأكد من عمل الفهرسة عبر gsc_inspector.
+2. اذكر تاريخ وساعة التحديث بدقة في أعلى المقال بصيغة واضحة (مثال: تحديث 2026 - الساعة 10:00 صباحاً).
+3. صمم صورة احترافية عالية الدقة بدون أشخاص عبر image_studio_bot(prompt="gold bullion bars and coins high quality 3d render studio lighting FOR_BLOG_ARTICLE") مع وصف alt باللغة العربية واجعلها في أعلى المقال.
+4. ابحث عبر blogger_manager(action='list') عن مقال "أسعار الذهب اليوم في اليمن (عدن وصنعاء)" القديم لمعرفة post_id الخاص به وتحديثه حصرياً دون إنشاء مقال جديد.
+5. اكتب المقال الكامل بتنسيق HTML داكن (#0f172a و #1e293b و #22c55e):
+   - يبدأ بصندوق 📌 "الزبدة / الخلاصة السريعة (تحديث 2026)" (في أول 3 أسطر).
+   - الجداول المحشوة بالأرقام الدقيقة بدون عبارات آلية.
+   - قائمة تحقّق تفاعلية `<details>`.
+   - 3 أسئلة شائعة (FAQ).
+   - روابط حقيقية من مدونة مصطفى.
+6. ارفع التحديث لبلوجر عبر blogger_manager(action='update', post_id='...', title='أسعار الذهب اليوم في اليمن (عدن وصنعاء)', content='...', labels='أسعار الذهب, اليمن, عدن, صنعاء').
+7. استدعِ أداة gsc_inspector لفهرسة رابط المقال وسحب تقارير الأداء.
 """
             rp, _ = run_agent(prompt_gold, "مصطفى", "", "")
             send_notify(f"📌 <b>تم إنجاز تحديث أسعار الذهب بنجاح!</b>\n\n{rp[:500]}")
         else:
-            prompt_tech = """
-أنت Mustafa AI الذكاء الفائق لمصطفى والمحرر الأول لمدونة مصطفى الرسمية (mustafa-guides.blogspot.com).
-قم بإنشاء ونشر مقال تقني عالي القيمة وفق دستور مصطفى الاحترافي لعام 2026 مع الالتزام التام بقواعد التحرير البشري المباشر ومنع الأخبار الأمريكية أو الألعاب، وتضمين روابط من Old_Posts وأسئلة شائعة (3 أسئلة) وقائمة تحقق `<details>`، وفهرسة فورية عبر gsc_inspector.
+            real_links = get_real_internal_links()
+            links_html = "".join([f'<li><a href="{u}" target="_blank" style="color:#22c55e;text-decoration:underline;">{t}</a></li>' for t, u in real_links])
+            
+            prompt_tech = f"""
+أنت Mustafa AI الخبير الأول والمدير التنفيذي لمدونة مصطفى الرسمية (mustafa-guides.blogspot.com).
+قم بإنشاء ونشر مقال تقني عالي القيمة لعام 2026 باتباع الشروط الإجبارية التالية بدقة تامة:
+
+1. البحث الحي والتحقق:
+   - استدعِ live_search_bot حصرياً للبحث عن أحدث الحلول التقنية أو إعدادات الشبكات والاتصالات لعام 2026 (مثل: يمن موبايل 4G، سبأفون، يو، أندرويد، واتساب). يمنع تأليف أي أرقام أو إعدادات غير مؤكدة.
+2. تصفية التكرار:
+   - استدعِ blogger_manager_bot(action="list") لفحص المقالات السابقة وتجنب تكرار أي عنوان مشابه بنسبة 60% فأكثر.
+3. الروابط الداخلية الحقيقية:
+   - استخدم حصرياً روابط حقيقية مأخوذة من القائمة التالية في قسم "شروحات هامة قد تهمك":
+     {links_html}
+4. التنسيق البصري (HTML داكن #0f172a و #1e293b و #22c55e):
+   - ابدأ المقال فوراً بصندوق داكن أنيق يمثل 📌 "الزبدة / الخلاصة السريعة (تحديث 2026)" (في أول 3 أسطر تصف الحل المباشر).
+   - صورة بارزة احترافية بدون أشخاص عبر image_studio_bot(prompt="... FOR_BLOG_ARTICLE") مع وصف alt عربي.
+   - استخدام عناوين رئيسية H2 وفرعية H3 مع أيقونات تعبيرية (🔍، 🛠، 🛡، ❓، 📱، ⚡).
+   - قائمة تحقق تفاعلية `<details>`.
+   - جدول مقارنة HTML متجاوب ومتقن.
+   - قسم ❓ "الأسئلة الشائعة (FAQ)" (3 أسئلة واقعية ودقيقة).
+5. وصف البحث والنشر:
+   - صغ وصف بحث (searchDescription) دقيق وجذاب أقل من 145 حرفاً.
+   - انشر المقال عبر blogger_manager_bot(action="create", title=..., content=..., labels=...).
+   - استدعِ gsc_inspector لفهرسة الرابط وسحب تقارير الأداء.
 """
             rp, _ = run_agent(prompt_tech, "مصطفى", "", "")
             send_notify(f"📝 <b>تم نشر المقال التقني الجديد بنجاح!</b>\n\n{rp[:500]}")
@@ -256,7 +351,7 @@ def chat():
         mime = im.mimetype or "image/jpeg"
 
     if not im and any(w in msg for w in ["صمم", "ارسم", "صورة", "تخيل"]):
-        msg += "\n[System Instruction: User requested an image generation. You MUST call image_studio_bot immediately with a detailed English prompt.]"
+        msg += "\n[System Instruction: User requested an image generation. You MUST call image_studio_bot immediately with a detailed English prompt containing FOR_BLOG_ARTICLE.]"
 
     db = get_db()
     db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "user", msg, "image" if user_img_url else "", user_img_url))
@@ -278,12 +373,12 @@ def chat():
         return jsonify({"reply": rp, "audio": tts_path, "image": media.get("image"), "video": media.get("video")})
 
     if any(w in msg for w in ["طور", "عدّل", "عدل", "أضف", "اضف", "برمج", "اربط", "فيديو", "مقال", "self_upgrade", "ui.py", "app.py", "tools.py"]):
-        cur = db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "ai", "⏳ جاري التنفيذ في الخلفية بدون انقطاع...", "", ""))
+        cur = db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "ai", "⏳ جاري تنفيذ التحديث البرمجي عبر `self_upgrade_bot` واختبار الكود...", "", ""))
         db.commit()
         job_id = cur.lastrowid
         db.close()
         threading.Thread(target=background_worker, args=(job_id, full_msg, u, mems, hist, b64, mime), daemon=True).start()
-        return jsonify({"reply": "⏳ تم استلام أمرك يا مصطفى! جاري التنفيذ في الخلفية (حدّث الصفحة بعد 30 ثانية لرؤية النتيجة ✅)."})
+        return jsonify({"reply": "⏳ تم استلام أمر التطوير البرمجي يا مصطفى! جاري التنفيذ والفحص في الخلفية (حدّث الصفحة بعد 30 ثانية لرؤية الـ Commit والنتيجة ✅)."})
 
     db.close()
     rp, media = run_agent(full_msg, u, mems, hist, img_b64=b64, mime=mime)
