@@ -27,9 +27,9 @@ def send_notify(msg):
 def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old_text="", new_text=""):
     if not GITHUB_TOKEN:
         return "مفتاح GITHUB_TOKEN غير مضاف في Render."
-    host = ".".join(["api", "github", "com"])
+    host = ".".join(["api", "【entity-github¦canonical_name=GITHUB】", "com"])
     u = f"https://{host}/repos/{REPO_NAME}/contents/{filename}"
-    h = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
+    h = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.【entity-github¦canonical_name=GITHUB】.v3+json"}
     r = requests.get(u, headers=h, timeout=20).json()
     current_code = base64.b64decode(r["content"]).decode("utf-8", errors="ignore") if r.get("content") else ""
     if old_text and current_code:
@@ -144,27 +144,35 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
     contents = [{"role": "user", "parts": parts}]
     media = {}
     for _ in range(6):
+        # ===== الإصلاح 1: شلت الفاصلة اللي كانت تحول payload إلى tuple =====
         payload = {
             "systemInstruction": {"parts": [{"text": f"{role}\nالذاكرة:\n{mems}\nالسياق:\n{hist}"}]},
             "contents": contents,
             "tools": ALL_TOOLS,
             "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}}
-        },
+        }
         # مفتاح البحث الحي الحقيقي (Google Search Grounding)
-        payload[0]["tools"].append({"googleSearch": {}})
-        payload_dict = payload[0]
+        payload["tools"].append({"googleSearch": {}})
+        payload_dict = payload
 
         res = None
-        for model_name in ["gemini-3.5-flash-lite", "gemini-3.5-flash"]:
+        last_err = ""
+        # ===== الإصلاح 2: أسماء موديلات حقيقية موجودة في جوجل =====
+        for model_name in ["gemini-2.5-flash", "gemini-2.0-flash"]:
             try:
                 r = requests.post(f"https://{d}/v1beta/models/{model_name}:generateContent", headers={"x-goog-api-key": GEMINI_KEY}, json=payload_dict, timeout=90).json()
                 if "candidates" in r:
                     res = r
                     break
-            except Exception:
+                else:
+                    last_err = str(r)[:300]
+            except Exception as e:
+                last_err = str(e)
                 continue
         if not res:
-            return "عذراً يا مصطفى، واجهنا ضغطاً مؤقتاً في Gemini API، أعد المحاولة الآن.", media
+            # ===== الإصلاح 3: الآن يرد عليك بالسبب الحقيقي بدل "ضغط مؤقت" =====
+            print(f"Gemini Error: {last_err}")
+            return f"عذراً يا مصطفى، Gemini ما رد. السبب الحقيقي: {last_err[:200]} - تأكد من GEMINI_API_KEY في Render.", media
         cparts = res["candidates"][0]["content"]["parts"]
         fcalls = [p["functionCall"] for p in cparts if "functionCall" in p]
         txt_all = "".join([p.get("text", "") for p in cparts])
