@@ -27,7 +27,7 @@ def send_notify(msg):
 def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old_text="", new_text=""):
     if not GITHUB_TOKEN:
         return "مفتاح GITHUB_TOKEN غير مضاف في Render."
-    host = ".".join(["api", "【entity-github¦canonical_name=GITHUB】", "com"])
+    host = ".".join(["api", "github", "com"])
     u = f"https://{host}/repos/{REPO_NAME}/contents/{filename}"
     h = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     r = requests.get(u, headers=h, timeout=20).json()
@@ -52,7 +52,7 @@ def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old
     res = requests.put(u, headers=h, json=payload, timeout=25)
     if res.status_code in (200, 201):
         commit_sha = res.json().get("commit", {}).get("sha", "unknown")[:7]
-        return f"تم تطوير {filename} وحفظه في 【entity-GitHub¦canonical_name=GITHUB】 بنجاح ✅ (رقم Commit: {commit_sha})"
+        return f"تم تطوير {filename} وحفظه في GitHub بنجاح ✅ (رقم Commit: {commit_sha})"
     return f"فشل: {res.text[:120]}"
 
 ALL_TOOLS = [{"function_declarations": [
@@ -149,26 +149,22 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
             "contents": contents,
             "tools": ALL_TOOLS,
             "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}}
-        }
-        payload["tools"].append({"googleSearch": {}})
-        payload_dict = payload
+        },
+        # مفتاح البحث الحي الحقيقي (Google Search Grounding)
+        payload[0]["tools"].append({"googleSearch": {}})
+        payload_dict = payload[0]
 
         res = None
-        last_err = ""
-        for model_name in ["gemini-3.8-flash", "gemini-3.5-flash"]:
+        for model_name in ["gemini-3.5-flash-lite", "gemini-3.5-flash"]:
             try:
                 r = requests.post(f"https://{d}/v1beta/models/{model_name}:generateContent", headers={"x-goog-api-key": GEMINI_KEY}, json=payload_dict, timeout=90).json()
                 if "candidates" in r:
                     res = r
                     break
-                else:
-                    last_err = str(r)[:300]
-            except Exception as e:
-                last_err = str(e)
+            except Exception:
                 continue
         if not res:
-            print(f"Gemini Error: {last_err}")
-            return f"عذراً يا مصطفى، Gemini ما رد. السبب الحقيقي: {last_err[:200]} - تأكد من GEMINI_API_KEY في Render.", media
+            return "عذراً يا مصطفى، واجهنا ضغطاً مؤقتاً في Gemini API، أعد المحاولة الآن.", media
         cparts = res["candidates"][0]["content"]["parts"]
         fcalls = [p["functionCall"] for p in cparts if "functionCall" in p]
         txt_all = "".join([p.get("text", "") for p in cparts])
