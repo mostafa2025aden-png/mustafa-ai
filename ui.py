@@ -12,11 +12,14 @@ header{background:var(--bg-sidebar);border-bottom:1px solid var(--border-color);
 .h-title{font-size:17px;font-weight:800;color:#fff;display:flex;align-items:center;gap:6px}
 .badge{background:#0284c7;color:#fff;font-size:11px;padding:2px 9px;border-radius:99px;font-weight:bold}
 .btn-top{background:var(--bg-card);color:var(--accent);border:1px solid var(--border-color);padding:6px 10px;border-radius:10px;font-size:12px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:5px}
-#sidebar{position:fixed;top:0;right:-290px;width:275px;height:100%;background:var(--bg-sidebar);border-left:1px solid var(--border-color);z-index:100;transition:0.3s;padding:16px;display:flex;flex-direction:column;gap:10px}
+#sidebar{position:fixed;top:0;right:-300px;width:285px;height:100%;background:var(--bg-sidebar);border-left:1px solid var(--border-color);z-index:100;transition:0.3s;padding:16px;display:flex;flex-direction:column;gap:10px;overflow-y:auto}
 #sidebar.open{right:0}
 .overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:90}
 .overlay.open{display:block}
-.new-chat-btn{display:block;text-align:center;padding:10px;background:#0284c7;color:#fff;text-decoration:none;border-radius:12px;font-weight:bold;font-size:14px}
+.new-chat-btn{display:block;text-align:center;padding:10px;background:#0284c7;color:#fff;text-decoration:none;border-radius:12px;font-weight:bold;font-size:14px;flex-shrink:0}
+.side-section-title{font-size:11px;font-weight:700;color:var(--text-muted);margin-top:6px;padding-right:4px}
+.side-action-btn{width:100%;text-align:right;padding:9px 12px;background:var(--bg-card);color:var(--text-main);border:1px solid var(--border-color);border-radius:10px;font-size:13px;cursor:pointer;display:flex;align-items:center;gap:8px;font-weight:600;transition:0.15s}
+.side-action-btn:hover{border-color:var(--accent);color:var(--accent)}
 .room-link{display:block;padding:10px 12px;background:var(--bg-card);color:var(--text-main);text-decoration:none;border-radius:10px;font-size:13px}
 .room-link.active{background:rgba(2,132,199,0.25);color:var(--accent);border:1px solid #0284c7;font-weight:bold}
 #chat{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:14px;width:100%;max-width:900px;margin:0 auto}
@@ -34,9 +37,6 @@ form#bar{display:flex;align-items:flex-end;gap:8px;background:var(--bg-app);bord
 .icon-btn{background:transparent;color:var(--text-muted);border:none;width:36px;height:38px;border-radius:10px;font-size:18px;cursor:pointer;flex-shrink:0}
 #sendBtn{background:#0284c7;color:#fff;border:none;padding:0 16px;height:38px;border-radius:12px;font-weight:bold;font-size:14px;cursor:pointer;flex-shrink:0}
 #fileBadge{display:none;background:var(--bg-card);color:var(--accent);font-size:12px;padding:5px 10px;border-radius:8px}
-.quick-prompts{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
-.quick-prompts::-webkit-scrollbar{display:none}
-.q-chip{background:var(--bg-card);color:var(--text-muted);border:1px solid var(--border-color);padding:5px 11px;border-radius:99px;font-size:12px;cursor:pointer;flex-shrink:0}
 </style>
 </head>
 <body>
@@ -52,11 +52,30 @@ form#bar{display:flex;align-items:flex-end;gap:8px;background:var(--bg-app);bord
 </header>
 <div class="overlay" id="overlay" onclick="toggleSide()"></div>
 <aside id="sidebar">
-  <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--border-color)">
+  <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--border-color);flex-shrink:0">
     <strong style="color:var(--accent)">👑 أهلاً يا {{ user }}</strong>
     <button class="btn-top" onclick="toggleSide()">✕</button>
   </div>
   <a href="/?room=999" class="new-chat-btn">＋ محادثة جديدة</a>
+
+  <div class="side-section-title">⚡ أدوات المدونة والسيو</div>
+  <div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0">
+    <button type="button" class="side-action-btn" onclick="sidePrompt('ابحث في جوجل عن أهم الأخبار والمشاكل التقنية اليوم في اليمن والخليج لعام 2026 واقترح علي 3 أفكار مقالات جديدة لا تكرر مقالات مدونتي')">💡 اقتراح مقالات اليوم</button>
+    <button type="button" class="side-action-btn" onclick="sidePrompt('ابحث في جوجل وافتح مصدرين للتحقق، ثم اكتب مقالاً تقنياً احترافياً لعام 2026 بطول 1200+ كلمة مع صورة بدون أشخاص وروابط داخلية حقيقية وتصنيفات دقيقة وانشره في مدونتي الآن')">✍️ نشر مقال احترافي</button>
+    <button type="button" class="side-action-btn" onclick="sidePrompt('حدّث مقال أسعار الذهب اليوم في اليمن (عدن وصنعاء) بالأرقام الحقيقية من نتائج البحث الآن')">🪙 تحديث أسعار الذهب</button>
+    <button type="button" class="side-action-btn" onclick="sidePrompt('افحص مدونتي بالكامل عبر blogger_manager_bot(action=\"list\") و gsc_inspector(action=\"analytics\") واعرض تقريراً شاملاً بنقاط القوة والضعف')">🔍 فحص المدونة والسيو (GSC)</button>
+    <button type="button" class="side-action-btn" onclick="sidePrompt('استدعِ gsc_inspector(action=\"analytics\") واعرض كلمات البحث والنقرات والظهور لآخر 30 يوماً حرفياً')">📊 تحليلات البحث (Analytics)</button>
+  </div>
+
+  <div class="side-section-title">🎨 أدوات الوسائط والنظام</div>
+  <div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0">
+    <button type="button" class="side-action-btn" onclick="sidePrompt('صمم صورة تقنية احترافية عالية الجودة 3D بدون أي أشخاص حول: ')">🎨 تصميم صورة احترافية</button>
+    <button type="button" class="side-action-btn" onclick="toggleSide();openGallery()">🖼️ معرض الصور والفيديوهات</button>
+    <button type="button" class="side-action-btn" onclick="toggleSide();openLiveVoice()">🎙️ محادثة صوتية حية</button>
+    <button type="button" class="side-action-btn" onclick="checkSystemHealth()">🩺 فحص حالة النظام (/health)</button>
+  </div>
+
+  <div class="side-section-title">💬 المحادثات</div>
   <div style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px">
     {% for r in rooms %}
       <a href="/?room={{ r[0] }}" class="room-link {% if r[0]==cur_room %}active{% endif %}">💬 {{ r[1] }}</a>
@@ -92,11 +111,6 @@ form#bar{display:flex;align-items:flex-end;gap:8px;background:var(--bg-app);bord
   {% endfor %}
 </main>
 <div class="input-container">
-  <div class="quick-prompts">
-    <span class="q-chip" onclick="setPrompt('ابحث في جوجل عن أهم الأخبار التقنية اليوم واقترح علي 3 أفكار مقالات لمدونتي')">💡 اقتراح مقالات اليوم</span>
-    <span class="q-chip" onclick="setPrompt('اكتب مقالاً تقنياً احترافياً لعام 2026 مع صورة وانشره في مدونتي الآن')">✍️ نشر مقال احترافي</span>
-    <span class="q-chip" onclick="setPrompt('حدّث مقال أسعار الذهب اليوم في اليمن (عدن صنعاء) بالأرقام الحقيقية الآن')">🪙 تحديث أسعار الذهب</span>
-  </div>
   <div id="fileBadge"></div>
   <form id="bar" onsubmit="sendMsg(event)">
     <input type="hidden" id="roomId" value="{{ cur_room }}">
@@ -112,7 +126,7 @@ form#bar{display:flex;align-items:flex-end;gap:8px;background:var(--bg-app);bord
 <script>
 function formatMD(t){
   let s=t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  s=s.replace(/```[\w]*\n([\s\(\S\)]*?)```/g,'<pre>$1</pre>');
+  s=s.replace(/```[\w]*\n([\s\S]*?)```/g,'<pre>$1</pre>');
   s=s.replace(/^### (.*$)/gm,'<h3>$1</h3>');
   s=s.replace(/^## (.*$)/gm,'<h3>$1</h3>');
   s=s.replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>');
@@ -124,7 +138,16 @@ const chatBox=document.getElementById('chat');
 chatBox.scrollTop=chatBox.scrollHeight;
 function autoGrow(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,120)+'px';}
 function setPrompt(t){const i=document.getElementById('msgInput');i.value=t;autoGrow(i);i.focus();}
+function sidePrompt(t){toggleSide();setPrompt(t);}
 function toggleSide(){document.getElementById('sidebar').classList.toggle('open');document.getElementById('overlay').classList.toggle('open');}
+async function checkSystemHealth(){
+  toggleSide();
+  const b=appendBubble('ai','⏳ جاري فحص حالة النظام...');
+  try{
+    const r=await fetch('/health');const d=await r.json();
+    b.innerHTML=formatMD(`**🩺 تقرير فحص النظام (/health)**\n- الحالة: **${d.status}**\n- توقيت اليمن: **${d.time_yemen}**\n- مفتاح Gemini: ${d.gemini_key?'✅':'❌'}\n- مفتاح GitHub: ${d.github_token?'✅':'❌'}\n- معرف المدونة: ${d.blog_id?'✅':'❌'}\n- توكن بلوجر: ${d.blogger_refresh_token?'✅':'❌'}\n- Cloudflare AI للصور: ${d.cloudflare_ai?'✅ مفعّل':'⚪ غير مفعّل (يعمل بـ Gemini)'}`);
+  }catch(e){b.textContent='⚠️ تعذر فحص /health الآن.';}
+}
 function showAttached(){
   const im=document.getElementById('imgFile').files[0],pd=document.getElementById('pdfFile').files[0],b=document.getElementById('fileBadge');
   let n=[];if(im)n.push('🖼️ '+im.name);if(pd)n.push('📄 '+pd.name);
@@ -321,7 +344,6 @@ function speakLiveReply(text) {
   window.speechSynthesis.speak(utterance);
 }
 </script>
-<!-- Image Lightbox with Zoom Modal -->
 <div id="imgViewer" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:999;flex-direction:column;align-items:center;justify-content:center;overflow:auto;">
   <div style="position:fixed;top:15px;display:flex;gap:8px;background:rgba(15,23,42,0.85);padding:8px 14px;border-radius:12px;border:1px solid #334155;z-index:1000;align-items:center;">
     <button type="button" onclick="zoomIn()" class="btn-top" title="تكبير">+</button>
@@ -369,7 +391,6 @@ function resetZoom() {
   lightboxImg.style.transform = `scale(${currentScale})`;
 }
 
-// Event delegation for opening images from #chat or dynamically
 document.addEventListener('click', function(e) {
   if (e.target && e.target.tagName === 'IMG' && e.target.closest('#chat')) {
     openImgViewer(e.target.src);
