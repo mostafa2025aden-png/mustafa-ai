@@ -152,6 +152,26 @@ def get_ar_font(size=46):
         if r.status_code == 200: open(fp, "wb").write(r.content)
     return ImageFont.truetype(fp, size) if os.path.exists(fp) else ImageFont.load_default()
 
+def _upload_image_to_github(img_bytes, filename):
+    gh_tok = (os.environ.get("GITHUB_TOKEN") or "").strip()
+    if not gh_tok:
+        return ""
+    repo = "mostafa2025aden-png/mustafa-ai"
+    path = f"images/{filename}"
+    url = f"https://api.github.com/repos/{repo}/contents/{path}"
+    headers = {"Authorization": f"token {gh_tok}", "Accept": "application/vnd.github.v3+json"}
+    payload = {
+        "message": f"Add blog image {filename}",
+        "content": base64.b64encode(img_bytes).decode("utf-8")
+    }
+    try:
+        r = requests.put(url, headers=headers, json=payload, timeout=25)
+        if r.status_code in (200, 201):
+            return f"https://cdn.jsdelivr.net/gh/{repo}@main/{path}"
+    except Exception:
+        pass
+    return ""
+
 def make_image(prompt, overlay_text="", width=1536, height=1536):
     os.makedirs("static/outputs", exist_ok=True)
     ts = int(time.time())
@@ -165,55 +185,75 @@ def make_image(prompt, overlay_text="", width=1536, height=1536):
     else:
         enhanced_prompt = f"{prompt}, highly detailed, professional photography, cinematic composition, ultra sharp focus, 8k resolution, photorealistic masterwork, dramatic lighting, clean professional commercial photography"
 
-    api_key = os.environ.get("GEMINI_API_KEY")
-    success = False
-    
-    # 1. Try Google Imagen API الرسمي
-    if api_key:
+    img_bytes = None
+
+    cf_acc = (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip()
+    cf_tok = (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip()
+    if cf_acc and cf_tok:
         try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key={api_key}"
-            headers = {"Content-Type": "application/json"}
-            payload = {
-                "instances": [{"prompt": enhanced_prompt}],
-                "parameters": {
-                    "sampleCount": 1,
-                    "aspectRatio": "1:1"
-                }
-            }
-            res = requests.post(url, json=payload, headers=headers, timeout=25)
-            if res.status_code == 200:
-                data = res.json()
-                predictions = data.get("predictions", [])
-                if predictions and "bytesBase64Encoded" in predictions[0]:
-                    img_bytes = base64.b64decode(predictions[0]["bytesBase64Encoded"])
-                    if len(img_bytes) > 15 * 1024:
-                        with open(fp, "wb") as f:
-                            f.write(img_bytes)
-                        success = True
+            cf_url = f"https://api.cloudflare.com/client/v4/accounts/{cf_acc}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+            cf_res = requests.post(
+                cf_url,
+                headers={"Authorization": f"Bearer {cf_tok}", "Content-Type": "application/json"},
+                json={"prompt": enhanced_prompt[:2000], "steps": 4},
+                timeout=35
+            )
+            if cf_res.status_code == 200:
+                cf_data = cf_res.json()
+                b64_img = (cf_data.get("result") or {}).get("image") or cf_data.get("image")
+                if b64_img:
+                    raw = base64.b64decode(b64_img)
+                    if len(raw) > 10 * 1024:
+                        img_bytes = raw
         except Exception:
             pass
 
-    # 2. Fallback to Pollinations with model check / retry
-    if not success:
-        models_to_try = ["flux", "turbo"]
-        for model in models_to_try:
+    api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not img_bytes and api_key:
+        for img_model in ["gemini-2.5-flash-image", "gemini-3.1-flash-image"]:
             try:
-                encoded_prompt = urllib.parse.quote(enhanced_prompt[:500])
-                direct_url = f"https://pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model={model}&nologo=true&seed={ts}"
-                r = requests.get(direct_url, headers=H, timeout=30)
-                if r.status_code == 200 and len(r.content) > 15 * 1024:
-                    with open(fp, "wb") as f:
-                        f.write(r.content)
-                    success = True
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{img_model}:generateContent"
+                payload = {
+                    "contents": [{"role": "user", "parts": [{"text": enhanced_prompt}]}],
+                    "generationConfig": {"responseModalities": ["IMAGE"]}
+                }
+                res = requests.post(url, headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=payload, timeout=45)
+                if res.status_code == 200:
+                    data = res.json()
+                    for cand in data.get("candidates", []):
+                        for part in (cand.get("content") or {}).get("parts", []):
+                            inline = part.get("inlineData") or part.get("inline_data")
+                            if inline and inline.get("data"):
+                                raw = base64.b64decode(inline["data"])
+                                if len(raw) > 10 * 1024:
+                                    img_bytes = raw
+                                    break
+                        if img_bytes:
+                            break
+                if img_bytes:
                     break
             except Exception:
                 continue
 
-    if success:
-        return f"/static/outputs/{fn}"
-    
-    # Ultimate fallback direct URL
-    return f"https://pollinations.ai/prompt/{urllib.parse.quote(enhanced_prompt[:300])}?width={width}&height={height}&model=flux&nologo=true"
+    if not img_bytes:
+        for model in ["flux", "turbo"]:
+            try:
+                encoded_prompt = urllib.parse.quote(enhanced_prompt[:500])
+                direct_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model={model}&nologo=true&seed={ts}"
+                r = requests.get(direct_url, headers=H, timeout=30)
+                if r.status_code == 200 and len(r.content) > 15 * 1024:
+                    img_bytes = r.content
+                    break
+            except Exception:
+                continue
+
+    if img_bytes:
+        with open(fp, "wb") as f:
+            f.write(img_bytes)
+        cdn_url = _upload_image_to_github(img_bytes, fn)
+        return cdn_url if cdn_url else f"/static/outputs/{fn}"
+
+    return f"https://image.pollinations.ai/prompt/{urllib.parse.quote(enhanced_prompt[:300])}?width={width}&height={height}&model=flux&nologo=true"
 
 def make_video(script, prompt):
     os.makedirs("static/outputs", exist_ok=True)
