@@ -3,6 +3,13 @@ from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
 from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector
 
+# Import pro_seo safely
+try:
+    import pro_seo
+except Exception as e:
+    print(f"pro_seo import warning: {e}")
+    pro_seo = None
+
 try:
     from ui import HTML_UI
 except Exception:
@@ -69,7 +76,15 @@ ALL_TOOLS = [{"function_declarations": [
 
 def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
     d = ".".join(["generativelanguage", "googleapis", "com"])
-    role = """أنت Mustafa AI الذكاء الفائق لمصطفى والمحرر والخبير الأول لمدونة مصطفى الرسمية (mustafa-guides.blogspot.com)، والمدير التنفيذي وخبير السيو الشامل للمدونة.
+
+    time_prefix = ""
+    if pro_seo:
+        try:
+            time_prefix = f"[⏰ توقيت اليمن الحالي: {pro_seo.get_yemen_time_str()}]\n"
+        except Exception:
+            pass
+
+    role = f"""{time_prefix}أنت Mustafa AI الذكاء الفائق لمصطفى والمحرر والخبير الأول لمدونة مصطفى الرسمية (mustafa-guides.blogspot.com)، والمدير التنفيذي وخبير السيو الشامل للمدونة.
 
 قواعد التعامل مع الأسعار والأخبار الحديثة:
 1. عند طلب أي أسعار (ذهب، صرف، عملات) أو أخبار حديثة، استدعِ live_search_bot أولاً. وإذا لم تكفِ مقتطفات البحث، استدعِ url_reader_bot لقراءة أول رابطين من نتائج البحث واستخراج الأرقام الفعلية المنشورة فيهما.
@@ -282,6 +297,16 @@ def auto_post():
     threading.Thread(target=background_autopost_task, args=(mode_gold,), daemon=True).start()
     return jsonify({"status": "started", "message": "جاري إنشاء ونشر المقال وفق دستور المدونة الاحترافي في الخلفية ✅"})
 
+@app.route("/pro_publish", methods=["POST"])
+def pro_publish_endpoint():
+    topic = request.form.get("topic") or request.args.get("topic") or ""
+    if not topic:
+        return jsonify({"status": "error", "message": "يرجى تزويد الموضوع topic"})
+    if not pro_seo:
+        return jsonify({"status": "error", "message": "وحدة pro_seo غير محملة."})
+    res = pro_seo.pro_publish_article(topic)
+    return jsonify(res)
+
 @app.route("/chat", methods=["POST"])
 def chat():
     os.makedirs("static/outputs", exist_ok=True)
@@ -329,7 +354,7 @@ def chat():
         db.close()
         return jsonify({"reply": rp, "audio": tts_path, "image": media.get("image"), "video": media.get("video")})
 
-    if any(w in msg for w in ["طور", "عدّل", "عدل", "أضف", "اضف", "برمج", "اربط", "فيديو", "مقال", "self_upgrade", "ui.py", "app.py", "tools.py"]):
+    if any(w in msg for w in ["طور", "عدّل", "عدل", "أضف", "اضف", "برمج", "اربط", "فيديو", "مقال", "self_upgrade", "ui.py", "app.py", "tools.py", "pro_seo"]):
         cur = db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "ai", "⏳ جاري التنفيذ في الخلفية بدون انقطاع...", "", ""))
         db.commit()
         job_id = cur.lastrowid
