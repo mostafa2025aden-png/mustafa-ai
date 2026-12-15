@@ -12,11 +12,16 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "mustafa_cloud_secret_2026")
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
+OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD", "Mustafa2026@").strip()
 REPO_NAME = "mostafa2025aden-png/mustafa-ai"
 
 
+def get_yemen_dt():
+    return datetime.datetime.utcnow() + datetime.timedelta(hours=3)
+
+
 def get_yemen_time_prefix():
-    yemen_now = datetime.datetime.utcnow() + datetime.timedelta(hours=3)
+    yemen_now = get_yemen_dt()
     days_ar = {
         "Monday": "الإثنين", "Tuesday": "الثلاثاء", "Wednesday": "الأربعاء",
         "Thursday": "الخميس", "Friday": "الجمعة", "Saturday": "السبت", "Sunday": "الأحد"
@@ -89,17 +94,61 @@ def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old
     return f"تم تطوير {filename} وحفظه في GitHub بنجاح بعد اجتياز جميع فحوصات الأمان ✅" if res.status_code in (200, 201) else f"فشل: {res.text[:120]}"
 
 
+def sanitize_and_enrich_article(title, html_content, image_url="", strict_len=True):
+    if not html_content:
+        return html_content, "المحتوى فارغ."
+
+    cleaned = re.sub(r'<strong>\s*ق\s*:', '<strong>س:', html_content)
+    cleaned = re.sub(r'(<h[34][^>]*>)\s*ق(\d*\s*:)', r'\1س\2', cleaned)
+
+    cleaned = re.sub(
+        r'<div[^>]*>\s*<a[^>]+href=["\']https?://(?:www\.)?whatsapp\.com/?["\'][^>]*>.*?</a>\s*</div>',
+        '',
+        cleaned,
+        flags=re.IGNORECASE | re.DOTALL
+    )
+
+    plain_text = re.sub(r'<[^>]+>', ' ', cleaned)
+    word_count = len([w for w in plain_text.split() if w.strip()])
+    if strict_len and word_count < 700:
+        return cleaned, f"تم إيقاف النشر مؤقتاً: طول المقال ({word_count} كلمة) أقل من المطلوب (1200+ كلمة). وسّع الشرح والأمثلة والتفاصيل ثم أعد استدعاء الأداة."
+
+    if "application/ld+json" not in cleaned:
+        iso_date = get_yemen_dt().strftime("%Y-%m-%dT%H:%M:%S+03:00")
+        schema_obj = {
+            "@context": "https://schema.org",
+            "@type": "BlogPosting",
+            "headline": title[:110],
+            "datePublished": iso_date,
+            "dateModified": iso_date,
+            "author": {"@type": "Person", "name": "مصطفى عبدالله", "url": "https://mustafa-guides.blogspot.com"}
+        }
+        if image_url and image_url.startswith("http"):
+            schema_obj["image"] = image_url
+        schema_script = f'\n<script type="application/ld+json">{json.dumps(schema_obj, ensure_ascii=False)}</script>'
+        cleaned = cleaned + schema_script
+
+    return cleaned, ""
+
+
 ALL_TOOLS = [{"function_declarations": [
     {"name": "live_search_bot", "description": "Search the internet in real time.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]}},
     {"name": "url_reader_bot", "description": "Read text from any URL.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
-    {"name": "image_studio_bot", "description": "Generate an AI image.", "parameters": {"type": "OBJECT", "properties": {"prompt": {"type": "STRING"}, "overlay_text": {"type": "STRING"}}, "required": ["prompt"]}},
+    {"name": "image_studio_bot", "description": "Generate an AI image and return its URL.", "parameters": {"type": "OBJECT", "properties": {"prompt": {"type": "STRING"}, "overlay_text": {"type": "STRING"}}, "required": ["prompt"]}},
     {"name": "video_studio_bot", "description": "Create a narrated Arabic MP4 video.", "parameters": {"type": "OBJECT", "properties": {"script": {"type": "STRING"}, "prompt": {"type": "STRING"}}, "required": ["script", "prompt"]}},
     {"name": "python_sandbox_bot", "description": "Execute Python code.", "parameters": {"type": "OBJECT", "properties": {"code": {"type": "STRING"}}, "required": ["code"]}},
     {"name": "auto_memory_bot", "description": "Save facts permanently.", "parameters": {"type": "OBJECT", "properties": {"fact": {"type": "STRING"}}, "required": ["fact"]}},
-    {"name": "blogger_manager_bot", "description": "Manage Google Blogger posts (action: post, list, get, update).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "title": {"type": "STRING"}, "content": {"type": "STRING"}, "labels": {"type": "STRING"}, "post_id": {"type": "STRING"}}, "required": ["action"]}},
+    {"name": "blogger_manager_bot", "description": "Manage Google Blogger posts (action: post, list, get, update).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "title": {"type": "STRING"}, "content": {"type": "STRING"}, "labels": {"type": "STRING"}, "post_id": {"type": "STRING"}, "image_url": {"type": "STRING"}}, "required": ["action"]}},
     {"name": "gsc_inspector", "description": "Inspect URL, sitemap, or search analytics in Google Search Console (action: inspect, sitemap, analytics).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "page_url": {"type": "STRING"}, "url": {"type": "STRING"}}, "required": ["action"]}},
     {"name": "self_upgrade_bot", "description": "Read or safely patch a file in GitHub repo. Always prefer action='edit' with old_text and new_text instead of overwriting whole files.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "old_text": {"type": "STRING"}, "new_text": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}}
 ]}]
+
+
+def select_models_for_prompt(prompt):
+    heavy_keywords = ["مقال", "انشر", "حدّث", "حدث", "blogger", "self_upgrade", "app.py", "tools.py", "pro_seo.py", "فحص المدونة"]
+    if any(k in prompt.lower() for k in heavy_keywords):
+        return ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
+    return ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
 
 
 def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
@@ -111,7 +160,8 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
 1. يُمنع منعاً باتاً كتابة أي إعدادات شبكة (APN)، أو أكواد تفعيل (USSD)، أو أرقام، أو أسعار، أو مواصفات تقنية من الذاكرة؛ يجب أولاً استدعاء live_search_bot ثم فتح مصدرين موثوقين على الأقل عبر url_reader_bot ومطابقة كل قيمة حرفياً.
 2. يُمنع الخلط بين الأنظمة القديمة والحديثة (مثل خلط 3G CDMA #777 مع 4G LTE ymdata)؛ يجب التحقق من الجيل الحديث وفصله بوضوح تام.
 3. قبل استدعاء blogger_manager_bot(action="post" أو "update"): تأكد أن المقال يتجاوز 1200 كلمة فعلية، ويغطي أجهزة الأندرويد والآيفون وحل المشاكل الشائعة، ويستخدم روابط داخلية حقيقية فقط من blogger_manager_bot(action="list")، مع تمرير تصنيفات دقيقة في معامل labels (مثل: "تقنية, شروحات, أندرويد, 2026").
-4. بعد النشر أو التحديث، اعرض لمصطفى في ردك: رابط المقال المنشور، التصنيفات المستخدمة، وصف البحث المقترح (أقل من 145 حرفاً)، والرابط الثابت الإنجليزي المقترح.
+4. يُمنع اختلاق رابط واتساب عام (https://whatsapp.com)؛ لا تضع زر واتساب إلا إذا زوّدك مصطفى برابط قناته الفعلي.
+5. بعد النشر أو التحديث، اعرض لمصطفى في ردك: رابط المقال المنشور، التصنيفات المستخدمة، وصف البحث المقترح (أقل من 145 حرفاً)، والرابط الثابت الإنجليزي المقترح.
 
 قواعد التعامل مع الأسعار والأخبار الحديثة:
 1. عند طلب أي أسعار (ذهب، صرف، عملات) أو أخبار حديثة، استدعِ live_search_bot أولاً. وإذا لم تكفِ مقتطفات البحث، استدعِ url_reader_bot لقراءة أول رابطين من نتائج البحث واستخراج الأرقام الفعلية المنشورة فيهما.
@@ -123,30 +173,18 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
 
 دستور العمل والفحص الشامل والإصلاح الآلي للمدونة وهندسة مقالات مصطفى الاحترافية لعام 2026:
 1. الفحص الشامل للمدونة: عند طلب فحص المدونة، استدعِ blogger_manager_bot(action="list") و url_reader_bot("https://mustafa-guides.blogspot.com") و gsc_inspector(action="analytics") لفحص جميع المقالات والصفحات والروابط، وقدّم تقريراً منظماً.
-2. الإصلاح والتحسين التلقائي: عند طلب إصلاح أو تطوير مقالات المدونة، ادخل على المقالات القديمة عبر blogger_manager_bot(action="update") وطوّرها وفق هندسة مصطفى الاحترافية، ثم أبلغ جوجل بالفهرسة عبر gsc_inspector(action="inspect", page_url=...).
-3. ضبط الإعدادات والصفحات: أنشئ الصفحات الثابتة الاحترافية (سياسة الخصوصية، من نحن، اتصل بنا) إذا كانت ناقصة، وقدّم لمصطفى كود robots.txt وخريطة الموقع sitemap.xml المثالية لبلوجر عند الطلب.
-4. هندسة ودستور مقال مصطفى الاحترافي لعام 2026:
-- العنوان والبداية: اختر موضوعاً تقنياً واقعياً يبحث عنه المستخدمون في اليمن والخليج لعام 2026 (بذكر أسماء الشبكات والتطبيقات الفعلية مثل يمن موبايل وسبأفون وYOU وأندرويد وواتساب والآيفون).
-- ابدأ المقال فوراً بصندوق بارز HTML/CSS أنيق: 📌 "الزبدة / الخلاصة السريعة (تحديث 2026)" يلخص الحل المباشر، يليه 3 أسطر تصف مشكلة القارئ المحددة مباشرة دون أي مقدمات إنشائية أو تمهيد ممل.
-- صورة المقال: صورة بارزة احترافية عالية الجودة بدقة 3D/Tech مصممة عبر image_studio_bot خالية تماماً من الكائنات البشرية مع وصف alt مناسب باللغة العربية.
-- التنسيق البصري والشرح العملي (1200+ كلمة):
-* عناوين رئيسية H2 وفرعية H3 مع أيقونات تعبيرية معبرة مثل (🔍، 🛠، 🛡، ❓، 📌، 📱، ⚡).
-* خطوات مرقمة وعملية ومفصلة للأندرويد والآيفون.
-* استخدام علامات مقارنة بصرية واضحة داخل الشرح: (✔ الطريقة الصحيحة / ✖ الخطأ الشائع).
-* صندوق تنبيه بارز باللون الأحمر أو الأصفر المحذر: (⚠ تحذير مهم / تنبيه آمن).
-* جدول مقارنة HTML أنيق ومتجاوب بالكامل مع الشاشات الصغيرة والجوال.
-- الختام والسيو SEO:
-* قسم ❓ "الأسئلة الشائعة (FAQ)": يتضمن 4 أو 5 أسئلة واقعية جداً مع إجابات دقيقة ومباشرة.
-* قسم 📚 "شروحات هامة قد تهمك في مدونة مصطفى": قائمة بأحدث المقالات بروابط حقيقية وداخلية قابلة للنقر من مدونة مصطفى.
-* قائمة تحقق (Checklist) تفاعلية باستخدام `<details>` و `<summary>`.
-* زر انضمام أنيق لقناة واتساب الرسمية في أسفل المقال.
-* طلب فهرسة فورية عبر gsc_inspector(action="inspect", page_url=...) فور النشر أو التحديث."""
+2. الإصلاح والتحسين التلقائي: عند طلب إصلاح أو تطوير مقالات المدونة، ادخل على المقالات القديمة عبر blogger_manager_bot(action="update") وطوّرها وفق هندسة مصطفى الاحترافية، ثم افحصها عبر gsc_inspector(action="inspect", page_url=...).
+3. هندسة ودستور مقال مصطفى الاحترافي لعام 2026:
+- ابدأ المقال فوراً بصندوق بارز HTML/CSS أنيق: 📌 "الزبدة / الخلاصة السريعة (تحديث 2026)" يلخص الحل المباشر، يليه 3 أسطر تصف مشكلة القارئ المحددة مباشرة.
+- صورة المقال: صورة بارزة احترافية بدون أشخاص عبر image_studio_bot مع تمرير رابطها في image_url عند استدعاء blogger_manager_bot.
+- التنسيق البصري والشرح العملي (1200+ كلمة): عناوين H2 و H3 بأيقونات، خطوات مرقمة للأندرويد والآيفون، مقارنة (✔ / ✖)، صندوق تنبيه (⚠)، جدول مقارنة متجاوب، 4-5 أسئلة شائعة (تبدأ بـ س: وج:)، قائمة تحقق <details>، وروابط داخلية حقيقية فقط."""
 
     parts = [{"text": prompt}]
     if img_b64:
         parts.append({"inline_data": {"mime_type": mime, "data": img_b64}})
     contents = [{"role": "user", "parts": parts}]
     media = {}
+    models_to_try = select_models_for_prompt(prompt)
 
     for _ in range(8):
         payload = {
@@ -156,7 +194,7 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
             "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}}
         }
         res = None
-        for model_name in ["gemini-3.5-flash-lite", "gemini-3.5-flash"]:
+        for model_name in models_to_try:
             try:
                 r = requests.post(f"https://{d}/v1beta/models/{model_name}:generateContent", headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=90).json()
                 if "candidates" in r:
@@ -165,6 +203,7 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
             except Exception:
                 continue
         if not res:
+            send_notify("⚠️ تنبيه: تعذر الاتصال بنموذج Gemini مؤقتاً في Mustafa AI.")
             return "عذراً يا مصطفى، واجهنا ضغطاً مؤقتاً، أعد المحاولة الآن.", media
         cparts = res["candidates"][0]["content"]["parts"]
         fcalls = [p["functionCall"] for p in cparts if "functionCall" in p]
@@ -183,7 +222,7 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
                 iu = make_image(args.get("prompt", ""), args.get("overlay_text", ""))
                 if iu:
                     media["image"] = iu
-                    out = f"تم توليد الصورة: {iu}"
+                    out = f"تم توليد الصورة بنجاح. الرابط: {iu}"
                 else:
                     out = "تعذر توليد الصورة."
             elif fn == "video_studio_bot":
@@ -202,7 +241,20 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
                 db.close()
                 out = "تم الحفظ."
             elif fn == "blogger_manager_bot":
-                out = blogger_manager(args.get("action", "list"), args.get("title", ""), args.get("content", ""), args.get("labels", ""), args.get("post_id", ""))
+                act = args.get("action", "list")
+                b_title = args.get("title", "")
+                b_content = args.get("content", "")
+                b_labels = args.get("labels", "")
+                b_post_id = args.get("post_id", "")
+                b_img = args.get("image_url", "") or (media.get("image") if str(media.get("image", "")).startswith("http") else "")
+                if act in ("post", "update") and b_content:
+                    b_content, err_msg = sanitize_and_enrich_article(b_title, b_content, b_img, strict_len=(act == "post"))
+                    if err_msg:
+                        out = err_msg
+                    else:
+                        out = blogger_manager(act, b_title, b_content, b_labels, b_post_id, image_url=b_img)
+                else:
+                    out = blogger_manager(act, b_title, b_content, b_labels, b_post_id, image_url=b_img)
             elif fn == "gsc_inspector":
                 out = gsc_inspector(args.get("action", "inspect"), args.get("page_url") or args.get("url", ""))
             elif fn == "self_upgrade_bot":
@@ -240,7 +292,7 @@ def background_autopost_task(mode_gold=False):
 2. افتح أول رابطين عبر url_reader_bot للتحقق من الأرقام وتاريخ النشر، ويُمنع كتابة كلمات مثل "حسب الصاغة" داخل خانات الأسعار.
 3. صمم صورة احترافية بدون أشخاص عبر image_studio_bot(prompt="gold bullion bars and coins high quality 3d render studio lighting").
 4. ابحث عبر blogger_manager_bot(action='list') عن مقال "أسعار الذهب اليوم في اليمن (عدن وصنعاء)" لمعرفة post_id وتحديثه عبر blogger_manager_bot(action='update', post_id='...', title='أسعار الذهب اليوم في اليمن (عدن وصنعاء)', content='...', labels='أسعار الذهب, اليمن, عدن, صنعاء').
-5. استدعِ gsc_inspector(action='inspect', page_url=...) لفهرسة رابط المقال فوراً بعد التحديث."""
+5. استدعِ gsc_inspector(action='inspect', page_url=...) لفحص رابط المقال فوراً بعد التحديث."""
             rp, _ = run_agent(prompt_gold, "مصطفى", "", "")
             send_notify(f"📌 <b>تم إنجاز تحديث أسعار الذهب بنجاح!</b>\n\n{rp[:500]}")
         else:
@@ -248,9 +300,10 @@ def background_autopost_task(mode_gold=False):
 قم بإنشاء ونشر مقال تقني عالي القيمة (1200+ كلمة) وفق هندسة مقال مصطفى الاحترافية لعام 2026:
 1. استدعِ live_search_bot للبحث عن موضوع تقني واقعي لعام 2026 في اليمن والخليج، ثم افتح مصدرين موثوقين على الأقل عبر url_reader_bot لمطابقة جميع القيم والأكواد والإعدادات حرفياً ومنع الخلط بين الأنظمة القديمة والحديثة.
 2. استدعِ blogger_manager_bot(action="list") لجلب روابط حقيقية لمقالات سابقة وتجنب تكرار الموضوع.
-3. اكتب المقال بتنسيق HTML داكن (#0f172a / #1e293b / #22c55e) يبدأ بصندوق 📌 "الزبدة / الخلاصة السريعة (تحديث 2026)"، ويشمل الأندرويد والآيفون، جدول مقارنة، قائمة تحقق <details>، 4-5 أسئلة شائعة، والروابط الحقيقية فقط.
-4. انشر المقال عبر blogger_manager_bot(action="post", title=..., content=..., labels=...).
-5. فور النشر، استدعِ gsc_inspector(action="inspect", page_url=...) لفهرسة رابط المقال الجديد."""
+3. صمم صورة بارزة بدون أشخاص عبر image_studio_bot ومرر رابطها في image_url.
+4. اكتب المقال بتنسيق HTML متجاوب يبدأ بصندوق 📌 "الزبدة / الخلاصة السريعة (تحديث 2026)"، ويشمل الأندرويد والآيفون، جدول مقارنة، قائمة تحقق <details>، 4-5 أسئلة شائعة (س: / ج:)، والروابط الحقيقية فقط.
+5. انشر المقال عبر blogger_manager_bot(action="post", title=..., content=..., labels=..., image_url=...).
+6. فور النشر، استدعِ gsc_inspector(action="inspect", page_url=...) لفحص رابط المقال الجديد."""
             rp, _ = run_agent(prompt_tech, "مصطفى", "", "")
             send_notify(f"📝 <b>تم نشر المقال التقني الجديد بنجاح!</b>\n\n{rp[:500]}")
     except Exception as e:
@@ -259,8 +312,25 @@ def background_autopost_task(mode_gold=False):
         send_notify(err_msg)
 
 
+@app.route("/health", methods=["GET"])
+def health():
+    return jsonify({
+        "status": "ok",
+        "time_yemen": get_yemen_dt().strftime("%Y-%m-%d %H:%M:%S"),
+        "gemini_key": bool(GEMINI_KEY),
+        "github_token": bool(GITHUB_TOKEN),
+        "blog_id": bool((os.environ.get("BLOG_ID") or "").strip()),
+        "blogger_refresh_token": bool((os.environ.get("BLOGGER_REFRESH_TOKEN") or "").strip()),
+        "cloudflare_ai": bool((os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip() and (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip())
+    })
+
+
 @app.route("/login", methods=["POST"])
 def login():
+    data = request.get_json(silent=True) or {}
+    pwd = (request.form.get("password") or data.get("password") or "").strip()
+    if OWNER_PASSWORD and pwd and pwd != OWNER_PASSWORD:
+        return jsonify({"ok": False, "error": "كلمة المرور غير صحيحة"}), 401
     session["user"] = "مصطفى"
     session["is_owner"] = True
     return jsonify({"ok": True})
@@ -268,6 +338,7 @@ def login():
 
 @app.route("/logout", methods=["POST"])
 def logout():
+    session.clear()
     return jsonify({"ok": True})
 
 
@@ -275,6 +346,8 @@ def logout():
 def index():
     u = "مصطفى"
     ow = True
+    session["user"] = u
+    session["is_owner"] = True
     db = get_db()
     rooms = db.execute("SELECT id, title FROM rooms WHERE username=?", (u,)).fetchall()
     if not rooms:
@@ -287,14 +360,23 @@ def index():
     return render_template_string(HTML_UI, user=u, is_owner=ow, pts=9999, rooms=rooms, cur_room=rid, hist=hist)
 
 
+def _is_authorized_cron():
+    key = (request.args.get("key") or request.headers.get("X-Owner-Key") or "").strip()
+    return bool(session.get("is_owner") or (OWNER_PASSWORD and key == OWNER_PASSWORD))
+
+
 @app.route("/update_gold", methods=["GET", "POST"])
 def update_gold():
+    if not _is_authorized_cron() and request.headers.get("Referer", "").find("mustafa-ai") == -1:
+        return jsonify({"status": "error", "message": "غير مصرح"}), 401
     threading.Thread(target=background_autopost_task, args=(True,), daemon=True).start()
     return jsonify({"status": "started", "message": "جاري التحديث الدقيق لأسعار الذهب وفق الدستور في الخلفية ✅"})
 
 
 @app.route("/auto_post", methods=["GET", "POST"])
 def auto_post():
+    if not _is_authorized_cron() and request.headers.get("Referer", "").find("mustafa-ai") == -1:
+        return jsonify({"status": "error", "message": "غير مصرح"}), 401
     mode_gold = (request.args.get("mode") == "gold")
     threading.Thread(target=background_autopost_task, args=(mode_gold,), daemon=True).start()
     return jsonify({"status": "started", "message": "جاري إنشاء ونشر المقال وفق دستور المدونة الاحترافي في الخلفية ✅"})
