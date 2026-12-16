@@ -595,3 +595,73 @@ def phone_bridge(action_type, target="", text=""):
         return f"فشل إرسال الأمر للجوال: {r.text[:150]}"
     except Exception as e:
         return f"خطأ في جسر الجوال: {e}"
+
+
+def facebook_manager(action="list", message="", link="", image_url="", post_id="", limit=5):
+    page_id = (os.environ.get("FB_PAGE_ID") or "").strip()
+    tok = (os.environ.get("FB_PAGE_TOKEN") or "").strip()
+    if not page_id or not tok:
+        return "خطأ: متغيرات FB_PAGE_ID أو FB_PAGE_TOKEN غير مضافة في Render."
+    base = "https://graph.facebook.com/v21.0"
+    act = (action or "list").strip().lower()
+    try:
+        if act == "post":
+            if image_url:
+                data = {"url": image_url.strip(), "caption": message or "", "access_token": tok}
+                r = requests.post(f"{base}/{page_id}/photos", data=data, timeout=20)
+            else:
+                if not message and not link:
+                    return "خطأ: يرجى كتابة نص المنشور أو الرابط."
+                data = {"message": message or "", "access_token": tok}
+                if link:
+                    data["link"] = link.strip()
+                r = requests.post(f"{base}/{page_id}/feed", data=data, timeout=20)
+            res = r.json()
+            if r.status_code in (200, 201) and res.get("id"):
+                pid = res["id"]
+                return f"تم النشر على صفحة فيسبوك بنجاح ✅\nالمعرّف: {pid}\nالرابط: https://www.facebook.com/{pid}"
+            return f"فشل النشر على فيسبوك: {res.get('error', {}).get('message', r.text[:200])}"
+        elif act in ("list", "get_posts"):
+            lim = max(1, min(int(limit or 5), 20))
+            r = requests.get(
+                f"{base}/{page_id}/posts",
+                params={"fields": "id,message,created_time,permalink_url", "limit": lim, "access_token": tok},
+                timeout=15,
+            )
+            res = r.json()
+            if r.status_code != 200:
+                return f"خطأ في جلب المنشورات: {res.get('error', {}).get('message', r.text[:200])}"
+            items = res.get("data") or []
+            if not items:
+                return "لا توجد منشورات حديثة على الصفحة."
+            out = []
+            for p in items:
+                txt = (p.get("message") or "(بدون نص)").replace("\n", " ")[:120]
+                out.append(f"- [{p.get('id')}] {txt} | {p.get('permalink_url', '')}")
+            return "\n".join(out)
+        elif act == "comments":
+            if not post_id:
+                return "خطأ: يرجى تحديد post_id لجلب التعليقات."
+            r = requests.get(
+                f"{base}/{post_id}/comments",
+                params={"fields": "id,from,message,created_time", "limit": int(limit or 10), "access_token": tok},
+                timeout=15,
+            )
+            res = r.json()
+            if r.status_code != 200:
+                return f"خطأ في جلب التعليقات: {res.get('error', {}).get('message', r.text[:200])}"
+            items = res.get("data") or []
+            if not items:
+                return "لا توجد تعليقات على هذا المنشور."
+            return "\n".join([f"- {(c.get('from') or {}).get('name', 'مستخدم')}: {c.get('message', '')}" for c in items])
+        elif act == "delete":
+            if not post_id:
+                return "خطأ: يرجى تحديد post_id للحذف."
+            r = requests.delete(f"{base}/{post_id}", params={"access_token": tok}, timeout=15)
+            res = r.json()
+            if r.status_code == 200 and res.get("success"):
+                return f"تم حذف المنشور {post_id} من فيسبوك بنجاح ✅"
+            return f"فشل حذف المنشور: {res.get('error', {}).get('message', r.text[:200])}"
+        return f"أمر غير معروف: {act} (استخدم: post, list, comments, delete)"
+    except Exception as e:
+        return f"خطأ في الاتصال بفيسبوك: {e}"
