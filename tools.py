@@ -564,9 +564,28 @@ def render_manager(action="list", key="", value=""):
         return f"خطأ في Render API: {e}"
 
 def phone_bridge(action_type, target="", text=""):
+    tg_tok = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    tg_chat = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
+    if tg_tok and tg_chat:
+        msg = f"🔔 <b>Mustafa AI ({action_type})</b>"
+        if target:
+            msg += f"\n🎯 الهدف: {target}"
+        if text:
+            msg += f"\n💬 {text}"
+        try:
+            r = requests.post(
+                f"https://api.telegram.org/bot{tg_tok}/sendMessage",
+                json={"chat_id": tg_chat, "text": msg, "parse_mode": "HTML"},
+                timeout=12
+            )
+            if r.status_code == 200:
+                return f"تم إرسال الإشعار ({action_type}) إلى تيليجرام جوالك بنجاح ✅"
+            return f"فشل إرسال إشعار تيليجرام: {r.text[:150]}"
+        except Exception as e:
+            return f"خطأ في إرسال إشعار تيليجرام: {e}"
     topic = (os.environ.get("NTFY_TOPIC") or "").strip()
     if not topic:
-        return "خطأ: متغير البيئة NTFY_TOPIC غير معرف. أرسل اسم قناة ntfy لحفظها عبر render_manager أولاً."
+        return "خطأ: يرجى إضافة TELEGRAM_BOT_TOKEN و TELEGRAM_CHAT_ID (أو NTFY_TOPIC) في Render أولاً."
     import json as _json
     payload = _json.dumps({"action": action_type, "target": target, "text": text}, ensure_ascii=False)
     try:
