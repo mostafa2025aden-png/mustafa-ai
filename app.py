@@ -1,7 +1,7 @@
 import os, re, json, base64, random, string, threading, requests, datetime, traceback
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
-from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector
+from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector, render_manager, phone_bridge
 
 try:
     from ui import HTML_UI
@@ -10,6 +10,9 @@ except Exception:
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "mustafa_cloud_secret_2026")
+app.permanent_session_lifetime = datetime.timedelta(days=30)
+
+LOCK_HTML = """<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mustafa AI - دخول المالك</title><style>body{margin:0;background:#090d16;color:#f1f5f9;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100dvh}.box{background:#0e1626;border:1px solid #1e293b;padding:24px;border-radius:16px;width:90%;max-width:360px;text-align:center}input{width:100%;padding:12px;margin:14px 0;border-radius:10px;border:1px solid #334155;background:#090d16;color:#fff;font-size:15px;box-sizing:border-box}button{width:100%;padding:12px;border:none;border-radius:10px;background:#0284c7;color:#fff;font-weight:bold;font-size:15px;cursor:pointer}#err{color:#f87171;font-size:13px;margin-top:10px}</style></head><body><div class="box"><h2>🔐 Mustafa AI</h2><p style="color:#94a3b8;font-size:13px">أدخل كلمة مرور المالك للدخول</p><input id="p" type="password" placeholder="كلمة المرور"><button onclick="go()">دخول</button><div id="err"></div></div><script>async function go(){const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:document.getElementById('p').value})});if(r.ok)location.reload();else document.getElementById('err').innerText='كلمة المرور غير صحيحة';}</script></body></html>"""
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
 OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD", "Mustafa2026@").strip()
@@ -98,9 +101,11 @@ def sanitize_and_enrich_article(title, html_content, image_url="", strict_len=Tr
     if not html_content:
         return html_content, "المحتوى فارغ."
 
+    # 1. Fix common Arabic FAQ typo ("ق:" -> "س:")
     cleaned = re.sub(r'<strong>\s*ق\s*:', '<strong>س:', html_content)
     cleaned = re.sub(r'(<h[34][^>]*>)\s*ق(\d*\s*:)', r'\1س\2', cleaned)
 
+    # 2. Remove generic placeholder WhatsApp link if model invented https://whatsapp.com
     cleaned = re.sub(
         r'<div[^>]*>\s*<a[^>]+href=["\']https?://(?:www\.)?whatsapp\.com/?["\'][^>]*>.*?</a>\s*</div>',
         '',
@@ -108,11 +113,13 @@ def sanitize_and_enrich_article(title, html_content, image_url="", strict_len=Tr
         flags=re.IGNORECASE | re.DOTALL
     )
 
+    # 3. Check word count (excluding HTML tags)
     plain_text = re.sub(r'<[^>]+>', ' ', cleaned)
     word_count = len([w for w in plain_text.split() if w.strip()])
     if strict_len and word_count < 700:
         return cleaned, f"تم إيقاف النشر مؤقتاً: طول المقال ({word_count} كلمة) أقل من المطلوب (1200+ كلمة). وسّع الشرح والأمثلة والتفاصيل ثم أعد استدعاء الأداة."
 
+    # 4. Inject JSON-LD Schema (BlogPosting) if not already present
     if "application/ld+json" not in cleaned:
         iso_date = get_yemen_dt().strftime("%Y-%m-%dT%H:%M:%S+03:00")
         schema_obj = {
@@ -140,7 +147,9 @@ ALL_TOOLS = [{"function_declarations": [
     {"name": "auto_memory_bot", "description": "Save facts permanently.", "parameters": {"type": "OBJECT", "properties": {"fact": {"type": "STRING"}}, "required": ["fact"]}},
     {"name": "blogger_manager_bot", "description": "Manage Google Blogger posts (action: post, list, get, update).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "title": {"type": "STRING"}, "content": {"type": "STRING"}, "labels": {"type": "STRING"}, "post_id": {"type": "STRING"}, "image_url": {"type": "STRING"}}, "required": ["action"]}},
     {"name": "gsc_inspector", "description": "Inspect URL, sitemap, or search analytics in Google Search Console (action: inspect, sitemap, analytics).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "page_url": {"type": "STRING"}, "url": {"type": "STRING"}}, "required": ["action"]}},
-    {"name": "self_upgrade_bot", "description": "Read or safely patch a file in GitHub repo. Always prefer action='edit' with old_text and new_text instead of overwriting whole files.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "old_text": {"type": "STRING"}, "new_text": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}}
+    {"name": "self_upgrade_bot", "description": "Read or safely patch a file in GitHub repo. Always prefer action='edit' with old_text and new_text instead of overwriting whole files.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "old_text": {"type": "STRING"}, "new_text": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}},
+    {"name": "render_manager_bot", "description": "Manage Render environment variables and redeploy (action: list, set, deploy).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "key": {"type": "STRING"}, "value": {"type": "STRING"}}, "required": ["action"]}},
+    {"name": "phone_bridge_bot", "description": "Send automation command to user's Android phone via ntfy/MacroDroid.", "parameters": {"type": "OBJECT", "properties": {"action_type": {"type": "STRING"}, "target": {"type": "STRING"}, "text": {"type": "STRING"}}, "required": ["action_type"]}}
 ]}]
 
 
@@ -186,12 +195,13 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
     media = {}
     models_to_try = select_models_for_prompt(prompt)
 
-    for _ in range(8):
+    for step in range(8):
+        t_mode = "NONE" if step == 7 else "AUTO"
         payload = {
             "systemInstruction": {"parts": [{"text": f"{role}\nالذاكرة:\n{mems}\nالسياق:\n{hist}"}]},
             "contents": contents,
             "tools": ALL_TOOLS,
-            "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}}
+            "toolConfig": {"functionCallingConfig": {"mode": t_mode}}
         }
         res = None
         for model_name in models_to_try:
@@ -264,6 +274,10 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
                         out = f.read()
                 else:
                     out = github_self_edit(fname, args.get("content", ""), f"AI Self-Upgrade: {fname}", args.get("old_text", ""), args.get("new_text", ""))
+            elif fn == "render_manager_bot":
+                out = render_manager(args.get("action", "list"), args.get("key", ""), args.get("value", ""))
+            elif fn == "phone_bridge_bot":
+                out = phone_bridge(args.get("action_type", "notify"), args.get("target", ""), args.get("text", ""))
             else:
                 out = "أداة غير معروفة."
             fresp.append({"functionResponse": {"name": fn, "response": {"result": str(out)}}})
@@ -329,8 +343,9 @@ def health():
 def login():
     data = request.get_json(silent=True) or {}
     pwd = (request.form.get("password") or data.get("password") or "").strip()
-    if OWNER_PASSWORD and pwd and pwd != OWNER_PASSWORD:
+    if not OWNER_PASSWORD or pwd != OWNER_PASSWORD:
         return jsonify({"ok": False, "error": "كلمة المرور غير صحيحة"}), 401
+    session.permanent = True
     session["user"] = "مصطفى"
     session["is_owner"] = True
     return jsonify({"ok": True})
@@ -344,10 +359,10 @@ def logout():
 
 @app.route("/")
 def index():
+    if not session.get("is_owner"):
+        return render_template_string(LOCK_HTML)
     u = "مصطفى"
     ow = True
-    session["user"] = u
-    session["is_owner"] = True
     db = get_db()
     rooms = db.execute("SELECT id, title FROM rooms WHERE username=?", (u,)).fetchall()
     if not rooms:
@@ -384,6 +399,8 @@ def auto_post():
 
 @app.route("/chat", methods=["POST"])
 def chat():
+    if not session.get("is_owner"):
+        return jsonify({"reply": "غير مصرح: يرجى تسجيل الدخول أولاً."}), 401
     os.makedirs("static/outputs", exist_ok=True)
     msg = request.form.get("msg", "").strip()
     rid = int(request.form.get("room", 1))
