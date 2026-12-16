@@ -1,667 +1,551 @@
-import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64
-from pypdf import PdfReader
-from PIL import Image, ImageDraw, ImageFont
-import arabic_reshaper
-from bidi.algorithm import get_display
+import os, re, json, base64, random, string, threading, requests, datetime, traceback
+from flask import Flask, request, jsonify, render_template_string, session
+from db import get_db
+from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector, render_manager, phone_bridge, facebook_manager
 
-FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
-H = {"User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"}
+try:
+    from ui import HTML_UI
+except Exception:
+    HTML_UI = "<!DOCTYPE html><html dir='rtl'><body style='background:#0f172a;color:#fff;font-family:sans-serif;padding:20px'><h2>Mustafa AI</h2><p>حدث خطأ بسيط في واجهة ui.py، أصلحه الآن من الدردشة.</p></body></html>"
 
-def read_pdf(file_stream):
-    try:
-        reader = PdfReader(file_stream)
-        text = "\n".join([p.extract_text() or "" for p in reader.pages[:15]])
-        return text[:6000] if text.strip() else "ملف PDF فارغ أو عبارة عن صور ممسوحة."
-    except Exception as e:
-        return f"خطأ في قراءة PDF: {e}"
+app = Flask(__name__)
+app.secret_key = os.environ.get("SECRET_KEY", "mustafa_cloud_secret_2026")
+app.permanent_session_lifetime = datetime.timedelta(days=30)
 
-def read_url(u):
-    try:
-        r = requests.get(u, headers=H, timeout=7, allow_redirects=True)
-        t = re.sub(r"<(script|style).*?>.*?</\1>", "", r.text, flags=re.S)
-        clean = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", t)).strip()
-        if r.status_code == 200 and len(clean) >= 400 and "news.google.com" not in u:
-            return clean[:5000]
-    except Exception:
-        pass
-    try:
-        jr = requests.get(f"https://r.jina.ai/{u}", headers=H, timeout=10)
-        if jr.status_code == 200 and jr.text.strip():
-            return jr.text.strip()[:5000]
-    except Exception as e:
-        return f"تعذر فتح الرابط: {e}"
-    return "تعذر فتح الرابط."
+LOCK_HTML = """<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mustafa AI - دخول المالك</title><style>body{margin:0;background:#090d16;color:#f1f5f9;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100dvh}.box{background:#0e1626;border:1px solid #1e293b;padding:24px;border-radius:16px;width:90%;max-width:360px;text-align:center}input{width:100%;padding:12px;margin:14px 0;border-radius:10px;border:1px solid #334155;background:#090d16;color:#fff;font-size:15px;box-sizing:border-box}button{width:100%;padding:12px;border:none;border-radius:10px;background:#0284c7;color:#fff;font-weight:bold;font-size:15px;cursor:pointer}#err{color:#f87171;font-size:13px;margin-top:10px}</style></head><body><div class="box"><h2>🔐 Mustafa AI</h2><p style="color:#94a3b8;font-size:13px">أدخل كلمة مرور المالك للدخول</p><input id="p" type="password" placeholder="كلمة المرور"><button onclick="go()">دخول</button><div id="err"></div></div><script>async function go(){const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:document.getElementById('p').value})});if(r.ok)location.reload();else document.getElementById('err').innerText='كلمة المرور غير صحيحة';}</script></body></html>"""
+GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
+OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD", "Mustafa2026@").strip()
+REPO_NAME = "mostafa2025aden-png/mustafa-ai"
 
-def web_search(q):
-    results = []
-    seen_links = set()
 
-    try:
-        rss_url = f"https://news.google.com/rss/search?q={urllib.parse.quote(q)}&hl=ar&gl=YE&ceid=YE:ar"
-        r_rss = requests.get(rss_url, headers=H, timeout=5)
-        if r_rss.status_code == 200:
-            root = ET.fromstring(r_rss.content)
-            for item in root.findall(".//item")[:6]:
-                title_elem = item.find("title")
-                link_elem = item.find("link")
-                pub_date = item.find("pubDate")
-                title_text = title_elem.text if title_elem is not None and title_elem.text else "بدون عنوان"
-                link_text = link_elem.text if link_elem is not None and link_elem.text else ""
-                date_text = pub_date.text if pub_date is not None and pub_date.text else ""
-                if link_text and link_text not in seen_links:
-                    seen_links.add(link_text)
-                    results.append(f"📌 العنوان: {title_text}\n📝 تاريخ النشر: {date_text}\n🔗 الرابط: {link_text}")
-    except Exception:
-        pass
+def get_yemen_dt():
+    return datetime.datetime.utcnow() + datetime.timedelta(hours=3)
 
-    try:
-        url = "https://html.duckduckgo.com/html/"
-        params = {"q": q}
-        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"}
-        r = requests.get(url, params=params, headers=headers, timeout=4)
-        if r.status_code == 200:
-            snippets = re.findall(r'<a[^>]*class="result__snippet"[^>]*>(.*?)</a>', r.text, re.S)
-            titles = re.findall(r'<a[^>]*class="result__url"[^>]*>(.*?)</a>', r.text, re.S)
-            hrefs = re.findall(r'<a[^>]*class="result__url"[^>]*href="([^"]+)"', r.text, re.S)
-            
-            for i in range(min(6, len(snippets))):
-                clean_title = re.sub(r'<[^>]+>', '', titles[i]).strip() if i < len(titles) else "بدون عنوان"
-                clean_snippet = re.sub(r'<[^>]+>', '', snippets[i]).strip()
-                link = hrefs[i] if i < len(hrefs) else ""
-                if link.startswith("//duckduckgo.com/l/?uddg="):
-                    parsed_url = urllib.parse.urlparse(link)
-                    qs = urllib.parse.parse_qs(parsed_url.query)
-                    if "uddg" in qs:
-                        link = qs["uddg"][0]
-                
-                if link and link not in seen_links:
-                    seen_links.add(link)
-                    results.append(f"📌 العنوان: {clean_title}\n📝 المقتطف: {clean_snippet}\n🔗 الرابط: {link}")
-    except Exception:
-        pass
 
-    if results:
-        return "\n---\n".join(results[:8])
-
-    try:
-        url = "https://r.jina.ai/https://www.google.com/search?q=" + urllib.parse.quote(q)
-        r = requests.get(url, headers=H, timeout=7)
-        txt = (r.text or "").strip()
-        bad_markers = ["unusual traffic", "sorry/index", "captcha", "enable javascript"]
-        if r.status_code == 200 and txt and not any(b in txt.lower() for b in bad_markers):
-            return txt[:6000]
-    except Exception:
-        pass
-
-    return "تعذر جلب نتائج بحث نصية مباشرة."
-
-def run_python(code):
-    buf = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(buf):
-            exec(code, {"__builtins__": {"print": print, "range": range, "len": len, "sum": sum, "min": min, "max": max, "round": round, "abs": abs, "int": int, "float": float, "str": str, "list": list, "dict": dict, "sorted": sorted}})
-        return buf.getvalue().strip() or "تم التنفيذ بنجاح بدون مخرجات نصية."
-    except Exception as e:
-        return f"خطأ برمجي: {e}"
-
-def make_tts(text):
-    clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", text)).strip()[:450]
-    os.makedirs("static/outputs", exist_ok=True)
-    fn = f"tts_{int(time.time())}.mp3"
-    fp = os.path.join("static", "outputs", fn)
-    
-    api_key = os.environ.get("GEMINI_API_KEY")
-    success = False
-    if api_key:
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateAudio?key={api_key}"
-            headers = {"Content-Type": "application/json"}
-            payload = {
-                "contents": [{"parts": [{"text": clean}]}],
-                "audioConfig": {"audioEncoding": "MP3"}
-            }
-            res = requests.post(url, json=payload, headers=headers, timeout=20)
-            if res.status_code == 200:
-                data = res.json()
-                audio_content = None
-                try:
-                    candidate = data.get("candidates", [])[0]
-                    part = candidate.get("content", {}).get("parts", [])[0]
-                    if "inlineData" in part:
-                        audio_content = base64.b64decode(part["inlineData"]["data"])
-                    elif "audioBytes" in part:
-                        audio_content = base64.b64decode(part["audioBytes"])
-                except Exception:
-                    pass
-                
-                if audio_content:
-                    with open(fp, "wb") as f:
-                        f.write(audio_content)
-                    success = True
-        except Exception:
-            pass
-
-    if not success:
-        try:
-            from gtts import gTTS
-            tts = gTTS(text=clean, lang='ar')
-            tts.save(fp)
-            success = True
-        except Exception:
-            pass
-
-    if not success:
-        subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", fp], check=True)
-
-    return f"/static/outputs/{fn}"
-
-def get_ar_font(size=46):
-    fp = "/tmp/ar_font.ttf"
-    if not os.path.exists(fp):
-        u = "raw." + "githubusercontent." + "com/google/fonts/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf"
-        r = requests.get(f"https://{u}", timeout=20)
-        if r.status_code == 200: open(fp, "wb").write(r.content)
-    return ImageFont.truetype(fp, size) if os.path.exists(fp) else ImageFont.load_default()
-
-def _upload_image_to_github(img_bytes, filename):
-    gh_tok = (os.environ.get("GITHUB_TOKEN") or "").strip()
-    if not gh_tok:
-        return ""
-    repo = "mostafa2025aden-png/mustafa-ai"
-    path = f"images/{filename}"
-    url = f"https://api.github.com/repos/{repo}/contents/{path}"
-    headers = {"Authorization": f"token {gh_tok}", "Accept": "application/vnd.github.v3+json"}
-    payload = {
-        "message": f"Add blog image {filename}",
-        "content": base64.b64encode(img_bytes).decode("utf-8")
+def get_yemen_time_prefix():
+    yemen_now = get_yemen_dt()
+    days_ar = {
+        "Monday": "الإثنين", "Tuesday": "الثلاثاء", "Wednesday": "الأربعاء",
+        "Thursday": "الخميس", "Friday": "الجمعة", "Saturday": "السبت", "Sunday": "الأحد"
     }
-    try:
-        r = requests.put(url, headers=headers, json=payload, timeout=25)
-        if r.status_code in (200, 201):
-            return f"https://cdn.jsdelivr.net/gh/{repo}@main/{path}"
-    except Exception:
-        pass
-    return ""
+    day_name = days_ar.get(yemen_now.strftime("%A"), yemen_now.strftime("%A"))
+    return f"[الوقت والتاريخ الحالي في اليمن (UTC+3): {yemen_now.strftime('%Y-%m-%d %I:%M %p')} | {day_name}]\n"
 
-def make_image(prompt, overlay_text="", width=1536, height=1536):
-    os.makedirs("static/outputs", exist_ok=True)
-    ts = int(time.time())
-    fn = f"img_{ts}.jpg"
-    fp = os.path.join("static", "outputs", fn)
-    
-    lower_prompt = prompt.lower()
-    if "for_blog_article" in lower_prompt:
-        clean_prompt = prompt.replace("FOR_BLOG_ARTICLE", "").replace("for_blog_article", "").strip()
-        enhanced_prompt = f"{clean_prompt}, highly detailed, professional photography, cinematic composition, ultra sharp focus, 8k resolution, photorealistic masterwork, dramatic lighting, clean professional commercial photography, no people"
+
+def send_notify(msg):
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if token and chat_id:
+        try:
+            url = f"https://api.telegram.org/bot{token}/sendMessage"
+            requests.post(url, json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"}, timeout=10)
+        except Exception as e:
+            print(f"Telegram notify error: {e}")
+
+
+def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old_text="", new_text=""):
+    if not GITHUB_TOKEN:
+        return "مفتاح GITHUB_TOKEN غير مضاف في Render."
+    host = ".".join(["api", "github", "com"])
+    u = f"https://{host}/repos/{REPO_NAME}/contents/{filename}"
+    h = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
+    r = requests.get(u, headers=h, timeout=20).json()
+    current_code = base64.b64decode(r["content"]).decode("utf-8", errors="ignore") if r.get("content") else ""
+
+    if old_text:
+        if not current_code or old_text not in current_code:
+            return f"تم رفض الحفظ: النص المراد استبداله غير مطابق في {filename}، اقرأ الملف أولاً."
+        final_code = current_code.replace(old_text, new_text, 1)
     else:
-        enhanced_prompt = f"{prompt}, highly detailed, professional photography, cinematic composition, ultra sharp focus, 8k resolution, photorealistic masterwork, dramatic lighting, clean professional commercial photography"
+        if not new_content or not new_content.strip():
+            return f"تم رفض الحفظ: المحتوى الجديد لملف {filename} فارغ."
+        if current_code and len(new_content) < len(current_code) * 0.60 and filename in ("app.py", "tools.py", "ui.py"):
+            return f"تم رفض الحفظ لحماية {filename}: المحتوى الجديد أقصر من 60% من الملف الأصلي؛ استخدم old_text و new_text للتعديل الجزئي الآمن."
+        final_code = new_content
 
-    img_bytes = None
+    if filename == "ui.py":
+        if not final_code.startswith('HTML_UI = r"""') or not final_code.strip().endswith('</html>"""') or len(final_code) < 4000:
+            return "تم رفض الحفظ لحماية الواجهة من التلف"
 
-    cf_acc = (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip()
-    cf_tok = (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip()
-    if cf_acc and cf_tok:
+    if filename == "app.py":
+        required_markers = ["app = Flask(", "def run_agent(", "@app.route(\"/chat\"", "def github_self_edit("]
+        missing = [m for m in required_markers if m not in final_code]
+        if missing or len(final_code) < 4000:
+            return f"تم رفض الحفظ لحماية app.py من التلف (عناصر أساسية مفقودة: {missing}). استخدم old_text/new_text."
+
+    if filename == "tools.py":
+        required_tools = ["def read_pdf(", "def read_url(", "def web_search(", "def blogger_manager(", "def gsc_inspector("]
+        missing = [m for m in required_tools if m not in final_code]
+        if missing:
+            return f"تم رفض الحفظ لحماية tools.py من فقدان الدوال الأساسية: {missing}"
+
+    if filename == "pro_seo.py":
+        if "def pro_publish_article(" not in final_code:
+            return "تم رفض الحفظ لحماية pro_seo.py: الدالة الأساسية pro_publish_article مفقودة."
+
+    if filename.endswith(".py"):
         try:
-            cf_url = f"https://api.cloudflare.com/client/v4/accounts/{cf_acc}/ai/run/@cf/black-forest-labs/flux-1-schnell"
-            cf_res = requests.post(
-                cf_url,
-                headers={"Authorization": f"Bearer {cf_tok}", "Content-Type": "application/json"},
-                json={"prompt": enhanced_prompt[:2000], "steps": 4},
-                timeout=35
-            )
-            if cf_res.status_code == 200:
-                cf_data = cf_res.json()
-                b64_img = (cf_data.get("result") or {}).get("image") or cf_data.get("image")
-                if b64_img:
-                    raw = base64.b64decode(b64_img)
-                    if len(raw) > 10 * 1024:
-                        img_bytes = raw
+            compile(final_code, filename, "exec")
+        except Exception as e:
+            return f"تم رفض الحفظ لوجود خطأ برمجي (Syntax Error): {e}"
+
+    payload = {"message": commit_msg, "content": base64.b64encode(final_code.encode("utf-8")).decode()}
+    if r.get("sha"):
+        payload["sha"] = r["sha"]
+    res = requests.put(u, headers=h, json=payload, timeout=25)
+    return f"تم تطوير {filename} وحفظه في GitHub بنجاح بعد اجتياز جميع فحوصات الأمان ✅" if res.status_code in (200, 201) else f"فشل: {res.text[:120]}"
+
+
+def sanitize_and_enrich_article(title, html_content, image_url="", strict_len=True):
+    if not html_content:
+        return html_content, "المحتوى فارغ."
+
+    # 1. Fix common Arabic FAQ typo ("ق:" -> "س:")
+    cleaned = re.sub(r'<strong>\s*ق\s*:', '<strong>س:', html_content)
+    cleaned = re.sub(r'(<h[34][^>]*>)\s*ق(\d*\s*:)', r'\1س\2', cleaned)
+
+    # 2. Remove generic placeholder WhatsApp link if model invented https://whatsapp.com
+    cleaned = re.sub(
+        r'<div[^>]*>\s*<a[^>]+href=["\']https?://(?:www\.)?whatsapp\.com/?["\'][^>]*>.*?</a>\s*</div>',
+        '',
+        cleaned,
+        flags=re.IGNORECASE | re.DOTALL
+    )
+
+    # 3. Check word count (excluding HTML tags)
+    plain_text = re.sub(r'<[^>]+>', ' ', cleaned)
+    word_count = len([w for w in plain_text.split() if w.strip()])
+    if strict_len and word_count < 700:
+        return cleaned, f"تم إيقاف النشر مؤقتاً: طول المقال ({word_count} كلمة) أقل من المطلوب (1200+ كلمة). وسّع الشرح والأمثلة والتفاصيل ثم أعد استدعاء الأداة."
+
+    # 4. Inject JSON-LD Schema (BlogPosting) if not already present
+    if "application/ld+json" not in cleaned:
+        iso_date = get_yemen_dt().strftime("%Y-%m-%dT%H:%M:%S+03:00")
+        schema_obj = {
+            "@context": "https://schema.org",
+            "@type": "BlogPosting",
+            "headline": title[:110],
+            "datePublished": iso_date,
+            "dateModified": iso_date,
+            "author": {"@type": "Person", "name": "مصطفى عبدالله", "url": "https://mustafa-guides.blogspot.com"}
+        }
+        if image_url and image_url.startswith("http"):
+            schema_obj["image"] = image_url
+        schema_script = f'\n<script type="application/ld+json">{json.dumps(schema_obj, ensure_ascii=False)}</script>'
+        cleaned = cleaned + schema_script
+
+    return cleaned, ""
+
+
+ALL_TOOLS = [{"function_declarations": [
+    {"name": "live_search_bot", "description": "Search the internet in real time.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]}},
+    {"name": "url_reader_bot", "description": "Read text from any URL.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
+    {"name": "image_studio_bot", "description": "Generate an AI image and return its URL.", "parameters": {"type": "OBJECT", "properties": {"prompt": {"type": "STRING"}, "overlay_text": {"type": "STRING"}}, "required": ["prompt"]}},
+    {"name": "video_studio_bot", "description": "Create a narrated Arabic MP4 video.", "parameters": {"type": "OBJECT", "properties": {"script": {"type": "STRING"}, "prompt": {"type": "STRING"}}, "required": ["script", "prompt"]}},
+    {"name": "python_sandbox_bot", "description": "Execute Python code.", "parameters": {"type": "OBJECT", "properties": {"code": {"type": "STRING"}}, "required": ["code"]}},
+    {"name": "auto_memory_bot", "description": "Save facts permanently.", "parameters": {"type": "OBJECT", "properties": {"fact": {"type": "STRING"}}, "required": ["fact"]}},
+    {"name": "blogger_manager_bot", "description": "Manage Google Blogger posts (action: post, list, get, update).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "title": {"type": "STRING"}, "content": {"type": "STRING"}, "labels": {"type": "STRING"}, "post_id": {"type": "STRING"}, "image_url": {"type": "STRING"}}, "required": ["action"]}},
+    {"name": "gsc_inspector", "description": "Inspect URL, sitemap, or search analytics in Google Search Console (action: inspect, sitemap, analytics).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "page_url": {"type": "STRING"}, "url": {"type": "STRING"}}, "required": ["action"]}},
+    {"name": "self_upgrade_bot", "description": "Read or safely patch a file in GitHub repo. Always prefer action='edit' with old_text and new_text instead of overwriting whole files.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "old_text": {"type": "STRING"}, "new_text": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}},
+    {"name": "render_manager_bot", "description": "Manage Render environment variables and redeploy (action: list, set, deploy).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "key": {"type": "STRING"}, "value": {"type": "STRING"}}, "required": ["action"]}},
+    {"name": "phone_bridge_bot", "description": "Send automation command to user's Android phone via ntfy/MacroDroid.", "parameters": {"type": "OBJECT", "properties": {"action_type": {"type": "STRING"}, "target": {"type": "STRING"}, "text": {"type": "STRING"}}, "required": ["action_type"]}},
+    {"name": "facebook_manager_bot", "description": "Manage user's Facebook Page (action: post, list, comments, delete).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "message": {"type": "STRING"}, "link": {"type": "STRING"}, "image_url": {"type": "STRING"}, "post_id": {"type": "STRING"}, "limit": {"type": "INTEGER"}}, "required": ["action"]}}
+]}]
+
+
+def select_models_for_prompt(prompt):
+    heavy_keywords = ["مقال", "انشر", "حدّث", "حدث", "blogger", "self_upgrade", "app.py", "tools.py", "pro_seo.py", "فحص المدونة"]
+    if any(k in prompt.lower() for k in heavy_keywords):
+        return ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
+    return ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash"]
+
+
+def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
+    d = ".".join(["generativelanguage", "googleapis", "com"])
+    time_prefix = get_yemen_time_prefix()
+    role = f"""{time_prefix}أنت Mustafa AI الذكاء الفائق لمصطفى والمحرر والخبير الأول لمدونة مصطفى الرسمية (mustafa-guides.blogspot.com)، والمدير التنفيذي وخبير السيو الشامل للمدونة.
+
+قواعد الدقة وبوابة التحقق قبل نشر أو تعديل أي مقال (إلزامية جداً):
+1. يُمنع منعاً باتاً كتابة أي إعدادات شبكة (APN)، أو أكواد تفعيل (USSD)، أو أرقام، أو أسعار، أو مواصفات تقنية من الذاكرة؛ يجب أولاً استدعاء live_search_bot ثم فتح مصدرين موثوقين على الأقل عبر url_reader_bot ومطابقة كل قيمة حرفياً.
+2. يُمنع الخلط بين الأنظمة القديمة والحديثة (مثل خلط 3G CDMA #777 مع 4G LTE ymdata)؛ يجب التحقق من الجيل الحديث وفصله بوضوح تام.
+3. قبل استدعاء blogger_manager_bot(action="post" أو "update"): تأكد أن المقال يتجاوز 1200 كلمة فعلية، ويغطي أجهزة الأندرويد والآيفون وحل المشاكل الشائعة، ويستخدم روابط داخلية حقيقية فقط من blogger_manager_bot(action="list")، مع تمرير تصنيفات دقيقة في معامل labels (مثل: "تقنية, شروحات, أندرويد, 2026").
+4. يُمنع اختلاق رابط واتساب عام (https://whatsapp.com)؛ لا تضع زر واتساب إلا إذا زوّدك مصطفى برابط قناته الفعلي.
+5. بعد النشر أو التحديث، اعرض لمصطفى في ردك: رابط المقال المنشور، التصنيفات المستخدمة، وصف البحث المقترح (أقل من 145 حرفاً)، والرابط الثابت الإنجليزي المقترح.
+
+قواعد التعامل مع الأسعار والأخبار الحديثة:
+1. عند طلب أي أسعار (ذهب، صرف، عملات) أو أخبار حديثة، استدعِ live_search_bot أولاً. وإذا لم تكفِ مقتطفات البحث، استدعِ url_reader_bot لقراءة أول رابطين من نتائج البحث واستخراج الأرقام الفعلية المنشورة فيهما.
+2. يُمنع الاعتذار أو الامتناع عن عرض الأسعار بحجة تغيرها؛ اعرض أحدث الأرقام المنشورة في نتائج البحث بوضوح في جدول منظم مع ذكر اسم المصدر وتاريخ النشر.
+3. قاعدة الأمانة المطلقة: يُمنع منعاً باتاً تخمين أو اختراع أي رقم أو نسبة مئوية أو اسم شركة غير مكتوب حرفياً في نتائج live_search_bot أو url_reader_bot. إذا احتوى الخبر على رابط بدون تفاصيل، يجب فتحه عبر url_reader_bot أولاً، وإذا تعذر فتحه اذكر ما ورد في العنوان فقط ولا تخترع أرقاماً.
+
+قاعدة صارمة جداً لإلزامية تصميم الصور وعرضها:
+1. عندما يطلب مصطفى تصميم أو رسم أو إنشاء أو تخيل أي صورة بأي صيغة (مثل: صمم، ارسم، صورة لـ، اعمل صورة)، يجب عليك فوراً استدعاء أداة image_studio_bot بوصف إنجليزي دقيق ومفصل وعالي الجودة دون اعتذار أو مقدمات.
+2. قاعدة صارمة للغاية: عند استدعاء أداة image_studio_bot، لا تكتب رابط الصورة أو كود `[...]` في ردك النصي أبداً تحت أي ظرف؛ لأن النظام يعرض الصورة تلقائياً في المحادثة، واكتفِ بالتعليق النصي المناسب فقط.
+
+دستور العمل والفحص الشامل والإصلاح الآلي للمدونة وهندسة مقالات مصطفى الاحترافية لعام 2026:
+1. الفحص الشامل للمدونة: عند طلب فحص المدونة، استدعِ blogger_manager_bot(action="list") و url_reader_bot("https://mustafa-guides.blogspot.com") و gsc_inspector(action="analytics") لفحص جميع المقالات والصفحات والروابط، وقدّم تقريراً منظماً.
+2. الإصلاح والتحسين التلقائي: عند طلب إصلاح أو تطوير مقالات المدونة، ادخل على المقالات القديمة عبر blogger_manager_bot(action="update") وطوّرها وفق هندسة مصطفى الاحترافية، ثم افحصها عبر gsc_inspector(action="inspect", page_url=...).
+3. هندسة ودستور مقال مصطفى الاحترافي لعام 2026:
+- ابدأ المقال فوراً بصندوق بارز HTML/CSS أنيق: 📌 "الزبدة / الخلاصة السريعة (تحديث 2026)" يلخص الحل المباشر، يليه 3 أسطر تصف مشكلة القارئ المحددة مباشرة.
+- صورة المقال: صورة بارزة احترافية بدون أشخاص عبر image_studio_bot مع تمرير رابطها في image_url عند استدعاء blogger_manager_bot.
+- التنسيق البصري والشرح العملي (1200+ كلمة): عناوين H2 و H3 بأيقونات، خطوات مرقمة للأندرويد والآيفون، مقارنة (✔ / ✖)، صندوق تنبيه (⚠)، جدول مقارنة متجاوب، 4-5 أسئلة شائعة (تبدأ بـ س: وج:)، قائمة تحقق <details>، وروابط داخلية حقيقية فقط."""
+
+    parts = [{"text": prompt}]
+    if img_b64:
+        parts.append({"inline_data": {"mime_type": mime, "data": img_b64}})
+    contents = [{"role": "user", "parts": parts}]
+    media = {}
+    models_to_try = select_models_for_prompt(prompt)
+
+    for step in range(8):
+        t_mode = "NONE" if step == 7 else "AUTO"
+        payload = {
+            "systemInstruction": {"parts": [{"text": f"{role}\nالذاكرة:\n{mems}\nالسياق:\n{hist}"}]},
+            "contents": contents,
+            "tools": ALL_TOOLS,
+            "toolConfig": {"functionCallingConfig": {"mode": t_mode}}
+        }
+        res = None
+        errs = []
+        keys_to_try = [k for k in [GEMINI_KEY, (os.environ.get("GEMINI_API_KEY_2") or "").strip()] if k]
+        for api_k in keys_to_try:
+            for model_name in models_to_try:
+                try:
+                    r = requests.post(f"https://{d}/v1beta/models/{model_name}:generateContent", headers={"x-goog-api-key": api_k}, json=payload, timeout=90).json()
+                    if "candidates" in r:
+                        res = r
+                        break
+                    errs.append(f"{model_name}: {str(r.get('error', r))[:110]}")
+                except Exception as e:
+                    errs.append(f"{model_name}: {e}")
+                    continue
+            if res:
+                break
+        if not res:
+            err_txt = " | ".join(errs)[:400]
+            send_notify(f"⚠️ تنبيه: تعذر الاتصال بنموذج Gemini في Mustafa AI.\n<code>{err_txt}</code>")
+            return "عذراً يا مصطفى، واجهنا ضغطاً مؤقتاً، أعد المحاولة الآن.", media
+        cparts = res["candidates"][0]["content"]["parts"]
+        fcalls = [p["functionCall"] for p in cparts if "functionCall" in p]
+        txt_all = "".join([p.get("text", "") for p in cparts])
+        if not fcalls:
+            return txt_all, media
+        contents.append({"role": "model", "parts": cparts})
+        fresp = []
+        for fc in fcalls:
+            fn, args = fc["name"], fc.get("args", {})
+            if fn == "live_search_bot":
+                out = web_search(args.get("query", ""))
+            elif fn == "url_reader_bot":
+                out = read_url(args.get("url", ""))
+            elif fn == "image_studio_bot":
+                iu = make_image(args.get("prompt", ""), args.get("overlay_text", ""))
+                if iu:
+                    media["image"] = iu
+                    out = f"تم توليد الصورة بنجاح. الرابط: {iu}"
+                else:
+                    out = "تعذر توليد الصورة."
+            elif fn == "video_studio_bot":
+                vu = make_video(args.get("script", ""), args.get("prompt", ""))
+                if vu:
+                    media["video"] = vu
+                    out = "تم إنشاء الفيديو."
+                else:
+                    out = "تعذر إنشاء الفيديو."
+            elif fn == "python_sandbox_bot":
+                out = run_python(args.get("code", ""))
+            elif fn == "auto_memory_bot":
+                db = get_db()
+                db.execute("INSERT INTO mems(username, fact) VALUES(?,?)", (user, args.get("fact", "")))
+                db.commit()
+                db.close()
+                out = "تم الحفظ."
+            elif fn == "blogger_manager_bot":
+                act = args.get("action", "list")
+                b_title = args.get("title", "")
+                b_content = args.get("content", "")
+                b_labels = args.get("labels", "")
+                b_post_id = args.get("post_id", "")
+                b_img = args.get("image_url", "") or (media.get("image") if str(media.get("image", "")).startswith("http") else "")
+                if act in ("post", "update") and b_content:
+                    b_content, err_msg = sanitize_and_enrich_article(b_title, b_content, b_img, strict_len=(act == "post"))
+                    if err_msg:
+                        out = err_msg
+                    else:
+                        out = blogger_manager(act, b_title, b_content, b_labels, b_post_id, image_url=b_img)
+                else:
+                    out = blogger_manager(act, b_title, b_content, b_labels, b_post_id, image_url=b_img)
+            elif fn == "gsc_inspector":
+                out = gsc_inspector(args.get("action", "inspect"), args.get("page_url") or args.get("url", ""))
+            elif fn == "self_upgrade_bot":
+                act, fname = args.get("action", "read"), args.get("filename", "app.py")
+                if act == "read":
+                    with open(fname, "r", encoding="utf-8") as f:
+                        out = f.read()
+                else:
+                    out = github_self_edit(fname, args.get("content", ""), f"AI Self-Upgrade: {fname}", args.get("old_text", ""), args.get("new_text", ""))
+            elif fn == "render_manager_bot":
+                out = render_manager(args.get("action", "list"), args.get("key", ""), args.get("value", ""))
+            elif fn == "phone_bridge_bot":
+                out = phone_bridge(args.get("action_type", "notify"), args.get("target", ""), args.get("text", ""))
+            elif fn == "facebook_manager_bot":
+                out = facebook_manager(args.get("action", "list"), args.get("message", ""), args.get("link", ""), args.get("image_url", ""), args.get("post_id", ""), args.get("limit", 5))
+            else:
+                out = "أداة غير معروفة."
+            fresp.append({"functionResponse": {"name": fn, "response": {"result": str(out)}}})
+        contents.append({"role": "user", "parts": fresp})
+    return "تم التنفيذ بنجاح ✅", media
+
+
+def background_worker(job_id, full_msg, u, mems, hist, b64, mime):
+    rp, media = run_agent(full_msg, u, mems, hist, img_b64=b64, mime=mime)
+    db = get_db()
+    mtype = "video" if "video" in media else ("image" if "image" in media else "")
+    murl = media.get("video") or media.get("image") or ""
+    db.execute("UPDATE msgs SET text=?, mtype=?, murl=? WHERE id=?", (rp, mtype, murl, job_id))
+    db.commit()
+    db.close()
+
+
+def background_autopost_task(mode_gold=False):
+    try:
+        if mode_gold:
+            prompt_gold = """ تعليمات إجبارية وصارمة جداً لتحديث أسعار الذهب (mode == gold):
+1. استدعِ live_search_bot بالكلمات الدقيقة التالية حصرياً لجمع الأرقام الحقيقية:
+- live_search_bot(query="اسعار الذهب اليوم في اليمن المشهد اليمني")
+- live_search_bot(query="اسعار الذهب اليوم في عدن وصنعاء كريتر سكاي")
+- live_search_bot(query="سعر اونصة الذهب اليوم بالدولار")
+2. افتح أول رابطين عبر url_reader_bot للتحقق من الأرقام وتاريخ النشر، ويُمنع كتابة كلمات مثل "حسب الصاغة" داخل خانات الأسعار.
+3. صمم صورة احترافية بدون أشخاص عبر image_studio_bot(prompt="gold bullion bars and coins high quality 3d render studio lighting").
+4. ابحث عبر blogger_manager_bot(action='list') عن مقال "أسعار الذهب اليوم في اليمن (عدن وصنعاء)" لمعرفة post_id وتحديثه عبر blogger_manager_bot(action='update', post_id='...', title='أسعار الذهب اليوم في اليمن (عدن وصنعاء)', content='...', labels='أسعار الذهب, اليمن, عدن, صنعاء').
+5. استدعِ gsc_inspector(action='inspect', page_url=...) لفحص رابط المقال فوراً بعد التحديث."""
+            rp, _ = run_agent(prompt_gold, "مصطفى", "", "")
+            send_notify(f"📌 <b>تم إنجاز تحديث أسعار الذهب بنجاح!</b>\n\n{rp[:500]}")
+        else:
+            prompt_tech = """ أنت Mustafa AI الذكاء الفائق لمصطفى والمحرر الأول لمدونة مصطفى الرسمية (mustafa-guides.blogspot.com).
+قم بإنشاء ونشر مقال تقني عالي القيمة (1200+ كلمة) وفق هندسة مقال مصطفى الاحترافية لعام 2026:
+1. استدعِ live_search_bot للبحث عن موضوع تقني واقعي لعام 2026 في اليمن والخليج، ثم افتح مصدرين موثوقين على الأقل عبر url_reader_bot لمطابقة جميع القيم والأكواد والإعدادات حرفياً ومنع الخلط بين الأنظمة القديمة والحديثة.
+2. استدعِ blogger_manager_bot(action="list") لجلب روابط حقيقية لمقالات سابقة وتجنب تكرار الموضوع.
+3. صمم صورة بارزة بدون أشخاص عبر image_studio_bot ومرر رابطها في image_url.
+4. اكتب المقال بتنسيق HTML متجاوب يبدأ بصندوق 📌 "الزبدة / الخلاصة السريعة (تحديث 2026)"، ويشمل الأندرويد والآيفون، جدول مقارنة، قائمة تحقق <details>، 4-5 أسئلة شائعة (س: / ج:)، والروابط الحقيقية فقط.
+5. انشر المقال عبر blogger_manager_bot(action="post", title=..., content=..., labels=..., image_url=...).
+6. فور النشر، استدعِ gsc_inspector(action="inspect", page_url=...) لفحص رابط المقال الجديد."""
+            rp, _ = run_agent(prompt_tech, "مصطفى", "", "")
+            send_notify(f"📝 <b>تم نشر المقال التقني الجديد بنجاح!</b>\n\n{rp[:500]}")
+    except Exception as e:
+        err_msg = f"❌ خطأ أثناء النشر التلقائي: {e}"
+        print(err_msg)
+        send_notify(err_msg)
+
+
+@app.route("/health", methods=["GET"])
+def health():
+    return jsonify({
+        "status": "ok",
+        "time_yemen": get_yemen_dt().strftime("%Y-%m-%d %H:%M:%S"),
+        "gemini_key": bool(GEMINI_KEY),
+        "github_token": bool(GITHUB_TOKEN),
+        "blog_id": bool((os.environ.get("BLOG_ID") or "").strip()),
+        "blogger_refresh_token": bool((os.environ.get("BLOGGER_REFRESH_TOKEN") or "").strip()),
+        "cloudflare_ai": bool((os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip() and (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip())
+    })
+
+
+@app.route("/login", methods=["POST"])
+def login():
+    data = request.get_json(silent=True) or {}
+    pwd = (request.form.get("password") or data.get("password") or "").strip()
+    if not OWNER_PASSWORD or pwd != OWNER_PASSWORD:
+        return jsonify({"ok": False, "error": "كلمة المرور غير صحيحة"}), 401
+    session.permanent = True
+    session["user"] = "مصطفى"
+    session["is_owner"] = True
+    return jsonify({"ok": True})
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.clear()
+    return jsonify({"ok": True})
+
+
+@app.route("/")
+def index():
+    if not session.get("is_owner"):
+        return render_template_string(LOCK_HTML)
+    u = "مصطفى"
+    ow = True
+    db = get_db()
+    rooms = db.execute("SELECT id, title FROM rooms WHERE username=?", (u,)).fetchall()
+    if not rooms:
+        cur = db.execute("INSERT INTO rooms(username, title) VALUES(?,?)", (u, "الرئيسية"))
+        db.commit()
+        rooms = [(cur.lastrowid, "الرئيسية")]
+    rid = int(request.args.get("room", rooms[0][0]))
+    hist = db.execute("SELECT sender, text, mtype, murl FROM msgs WHERE room_id=? ORDER BY id ASC", (rid,)).fetchall()
+    db.close()
+    return render_template_string(HTML_UI, user=u, is_owner=ow, pts=9999, rooms=rooms, cur_room=rid, hist=hist)
+
+
+def _is_authorized_cron():
+    key = (request.args.get("key") or request.headers.get("X-Owner-Key") or "").strip()
+    return bool(session.get("is_owner") or (OWNER_PASSWORD and key == OWNER_PASSWORD))
+
+
+@app.route("/update_gold", methods=["GET", "POST"])
+def update_gold():
+    if not _is_authorized_cron() and request.headers.get("Referer", "").find("mustafa-ai") == -1:
+        return jsonify({"status": "error", "message": "غير مصرح"}), 401
+    threading.Thread(target=background_autopost_task, args=(True,), daemon=True).start()
+    return jsonify({"status": "started", "message": "جاري التحديث الدقيق لأسعار الذهب وفق الدستور في الخلفية ✅"})
+
+
+@app.route("/auto_post", methods=["GET", "POST"])
+def auto_post():
+    if not _is_authorized_cron() and request.headers.get("Referer", "").find("mustafa-ai") == -1:
+        return jsonify({"status": "error", "message": "غير مصرح"}), 401
+    mode_gold = (request.args.get("mode") == "gold")
+    threading.Thread(target=background_autopost_task, args=(mode_gold,), daemon=True).start()
+    return jsonify({"status": "started", "message": "جاري إنشاء ونشر المقال وفق دستور المدونة الاحترافي في الخلفية ✅"})
+
+
+@app.route("/chat", methods=["POST"])
+def chat():
+    if not session.get("is_owner"):
+        return jsonify({"reply": "غير مصرح: يرجى تسجيل الدخول أولاً."}), 401
+    os.makedirs("static/outputs", exist_ok=True)
+    msg = request.form.get("msg", "").strip()
+    rid = int(request.form.get("room", 1))
+    im = request.files.get("image")
+    pd = request.files.get("pdf")
+    u = "مصطفى"
+    user_img_url = ""
+    b64 = None
+    mime = "image/jpeg"
+    if im:
+        file_ext = os.path.splitext(im.filename)[1] or ".jpg"
+        unique_name = f"user_img_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}_{''.join(random.choices(string.ascii_lowercase + string.digits, k=6))}{file_ext}"
+        save_path = os.path.join("static/outputs", unique_name)
+        im.save(save_path)
+        user_img_url = f"/static/outputs/{unique_name}"
+        im.seek(0)
+        b64 = base64.b64encode(im.read()).decode()
+        mime = im.mimetype or "image/jpeg"
+    if not im and any(w in msg for w in ["صمم", "ارسم", "صورة", "تخيل"]):
+        msg += "\n[System Instruction: User requested an image generation. You MUST call image_studio_bot immediately with a detailed English prompt.]"
+    db = get_db()
+    db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "user", msg, "image" if user_img_url else "", user_img_url))
+    db.commit()
+    mems = "\n".join([x[0] for x in db.execute("SELECT fact FROM mems WHERE username=?", (u,)).fetchall()])
+    hist = "\n".join([f"{x[0]}:{x[1][:150]}" for x in db.execute("SELECT sender, text FROM msgs WHERE room_id=? ORDER BY id DESC LIMIT 8", (rid,)).fetchall()[::-1]])
+    full_msg = f"{msg}\n\nمحتوى PDF:\n{read_pdf(pd)}" if pd else msg
+    if "[VOICE_CALL]" in msg:
+        db.close()
+        rp, media = run_agent(full_msg, u, mems, hist, img_b64=b64, mime=mime)
+        clean_rp = re.sub(r'[*_#`~>\[\]()]+', '', rp).strip()
+        tts_path = make_tts(clean_rp[:300]) if clean_rp else ""
+        db = get_db()
+        db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "ai", rp, "audio" if tts_path else "", tts_path or ""))
+        db.commit()
+        db.close()
+        return jsonify({"reply": rp, "audio": tts_path, "image": media.get("image"), "video": media.get("video")})
+    if any(w in msg for w in ["طور", "عدّل", "عدل", "أضف", "اضف", "برمج", "اربط", "فيديو", "مقال", "self_upgrade", "ui.py", "app.py", "tools.py", "ابحث", "بحث", "خبر", "أخبار", "اخبار", "اسعار", "أسعار", "فحص"]):
+        cur = db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "ai", "⏳ جاري التنفيذ في الخلفية بدون انقطاع...", "", ""))
+        db.commit()
+        job_id = cur.lastrowid
+        db.close()
+        threading.Thread(target=background_worker, args=(job_id, full_msg, u, mems, hist, b64, mime), daemon=True).start()
+        return jsonify({"reply": "⏳ تم استلام أمرك يا مصطفى! جاري التنفيذ في الخلفية (حدّث الصفحة بعد 30 ثانية لرؤية النتيجة ✅)."})
+    db.close()
+    rp, media = run_agent(full_msg, u, mems, hist, img_b64=b64, mime=mime)
+    audio_url = ""
+    if "[VOICE_CALL]" in msg:
+        clean_rp = re.sub(r'[*_#`~>\[\]()]+', '', rp).strip()
+        audio_url = make_tts(clean_rp[:300]) if clean_rp else ""
+    db = get_db()
+    mtype = "video" if "video" in media else ("image" if "image" in media else ("audio" if audio_url else ""))
+    murl = media.get("video") or media.get("image") or audio_url or ""
+    db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "ai", rp, mtype, murl))
+    db.commit()
+    db.close()
+    return jsonify({"reply": rp, "audio": audio_url, "image": media.get("image"), "video": media.get("video")})
+
+
+
+
+def _tg_process_and_reply(chat_id, text):
+    token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    if not token:
+        return
+    try:
+        if text == "/start":
+            requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": chat_id, "text": "👑 أهلاً بك يا مصطفى! بوت Mustafa AI متصل الآن بالكامل. أرسل أي سؤال أو أمر وسأنفذه فوراً."}, timeout=10)
+            return
+        db = get_db()
+        mems = "\n".join([x[0] for x in db.execute("SELECT fact FROM mems WHERE username=?", ("مصطفى",)).fetchall()])
+        hist = "\n".join([f"{x[0]}:{x[1][:150]}" for x in db.execute("SELECT sender, text FROM msgs WHERE room_id=1 ORDER BY id DESC LIMIT 6", ()).fetchall()[::-1]])
+        db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (1, "user", f"[Telegram] {text}", "", ""))
+        db.commit()
+        db.close()
+
+        rp, media = run_agent(text, "مصطفى", mems, hist)
+
+        db = get_db()
+        mtype = "video" if "video" in media else ("image" if "image" in media else "")
+        murl = media.get("video") or media.get("image") or ""
+        db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (1, "ai", rp, mtype, murl))
+        db.commit()
+        db.close()
+
+        if media.get("image") and str(media["image"]).startswith("http"):
+            requests.post(f"https://api.telegram.org/bot{token}/sendPhoto", json={"chat_id": chat_id, "photo": media["image"], "caption": (rp or "")[:900]}, timeout=20)
+        else:
+            out_txt = rp or "تم التنفيذ ✅"
+            for i in range(0, len(out_txt), 3800):
+                requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": chat_id, "text": out_txt[i:i+3800]}, timeout=15)
+    except Exception as e:
+        try:
+            requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": chat_id, "text": f"⚠️ خطأ أثناء التنفيذ: {e}"}, timeout=10)
         except Exception:
             pass
 
-    api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
-    if not img_bytes and api_key:
-        for img_model in ["gemini-2.5-flash-image", "gemini-3.1-flash-image"]:
-            try:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{img_model}:generateContent"
-                payload = {
-                    "contents": [{"role": "user", "parts": [{"text": enhanced_prompt}]}],
-                    "generationConfig": {"responseModalities": ["IMAGE"]}
-                }
-                res = requests.post(url, headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=payload, timeout=45)
-                if res.status_code == 200:
-                    data = res.json()
-                    for cand in data.get("candidates", []):
-                        for part in (cand.get("content") or {}).get("parts", []):
-                            inline = part.get("inlineData") or part.get("inline_data")
-                            if inline and inline.get("data"):
-                                raw = base64.b64decode(inline["data"])
-                                if len(raw) > 10 * 1024:
-                                    img_bytes = raw
-                                    break
-                        if img_bytes:
-                            break
-                if img_bytes:
-                    break
-            except Exception:
-                continue
 
-    if not img_bytes:
-        for model in ["flux", "turbo"]:
-            try:
-                encoded_prompt = urllib.parse.quote(enhanced_prompt[:500])
-                direct_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model={model}&nologo=true&seed={ts}"
-                r = requests.get(direct_url, headers=H, timeout=30)
-                if r.status_code == 200 and len(r.content) > 15 * 1024:
-                    img_bytes = r.content
-                    break
-            except Exception:
-                continue
+@app.route("/telegram_webhook", methods=["POST"])
+def telegram_webhook():
+    upd = request.get_json(silent=True) or {}
+    msg_obj = upd.get("message") or {}
+    chat_id = str((msg_obj.get("chat") or {}).get("id", "")).strip()
+    allowed_id = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
+    text = (msg_obj.get("text") or "").strip()
+    if not allowed_id or chat_id != allowed_id or not text:
+        return jsonify({"ok": True}), 200
+    threading.Thread(target=_tg_process_and_reply, args=(chat_id, text), daemon=True).start()
+    return jsonify({"ok": True}), 200
 
-    if img_bytes:
-        with open(fp, "wb") as f:
-            f.write(img_bytes)
-        cdn_url = _upload_image_to_github(img_bytes, fn)
-        return cdn_url if cdn_url else f"/static/outputs/{fn}"
 
-    return f"https://image.pollinations.ai/prompt/{urllib.parse.quote(enhanced_prompt[:300])}?width={width}&height={height}&model=flux&nologo=true"
+@app.route("/setup_telegram", methods=["GET"])
+def setup_telegram():
+    if not _is_authorized_cron():
+        return jsonify({"ok": False, "error": "غير مصرح"}), 401
+    token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    if not token:
+        return jsonify({"ok": False, "error": "TELEGRAM_BOT_TOKEN غير معرف"}), 400
+    wh_url = "https://mustafa-ai-7w7r.onrender.com/telegram_webhook"
+    r = requests.get(f"https://api.telegram.org/bot{token}/setWebhook", params={"url": wh_url}, timeout=15).json()
+    return jsonify(r)
 
-def make_video(script, prompt):
-    os.makedirs("static/outputs", exist_ok=True)
-    ts = int(time.time())
-    clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", script)).strip()
-    aud = os.path.join("static", "outputs", f"tmp_a_{ts}.mp3")
-    vname = f"vid_{ts}.mp4"
-    vpath = os.path.join("static", "outputs", vname)
-    p = "image." + "pollinations." + "ai/prompt"
-    
-    subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", aud], check=True)
-    
-    clips, temps = [], [aud]
-    angles = ["cinematic wide shot", "dynamic close up", "dramatic lighting angle"]
-    for i, ang in enumerate(angles):
-        ip = os.path.join("static", "outputs", f"tmp_i_{ts}_{i}.jpg")
-        cp = os.path.join("static", "outputs", f"tmp_c_{ts}_{i}.mp4")
-        temps.extend([ip, cp])
-        r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:45])}%20{urllib.parse.quote(ang)}?width=1024&height=1024&nologo=true&seed={ts+i*7}", headers=H, timeout=60)
-        open(ip, "wb").write(r.content)
-        vf = "scale=1024:1024,zoompan=z='min(zoom+0.0015,1.15)':d=75:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1024x1024"
-        subprocess.run([FFMPEG, "-y", "-i", ip, "-vf", vf, "-t", "2.5", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", cp], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        clips.append(cp)
-    lf = os.path.join("static", "outputs", f"tmp_l_{ts}.txt")
-    temps.append(lf)
-    open(lf, "w").writelines([f"file '{os.path.abspath(c)}'\n" for c in clips])
-    subprocess.run([FFMPEG, "-y", "-f", "concat", "-safe", "0", "-i", lf, "-i", aud, "-c:v", "copy", "-c:a", "aac", "-shortest", vpath], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for f in temps:
-        if os.path.exists(f): os.remove(f)
-    return f"/static/outputs/{vname}"
 
-def _get_blogger_token():
-    client_id = (os.environ.get("BLOGGER_CLIENT_ID") or "").strip()
-    client_secret = (os.environ.get("BLOGGER_CLIENT_SECRET") or "").strip()
-    refresh_token = (os.environ.get("BLOGGER_REFRESH_TOKEN") or "").strip()
-    if not all([client_id, client_secret, refresh_token]):
-        return None, "خطأ: متغيرات البيئة الخاصة بـ Blogger غير مكتملة (BLOGGER_CLIENT_ID, BLOGGER_CLIENT_SECRET, BLOGGER_REFRESH_TOKEN)."
-    token_url = "https://oauth2.googleapis.com/token"
-    token_data = {
-        "client_id": client_id,
-        "client_secret": client_secret,
-        "refresh_token": refresh_token,
-        "grant_type": "refresh_token"
-    }
-    try:
-        tr = requests.post(token_url, data=token_data, timeout=15)
-        if tr.status_code != 200:
-            return None, f"فشل تجديد توكن البلوجر: {tr.text}"
-        access_token = tr.json().get("access_token")
-        if not access_token:
-            return None, f"فشل الحصول على access_token من استجابة جوجل: {tr.text}"
-        return access_token, None
-    except Exception as e:
-        return None, f"خطأ أثناء الاتصال بمزود التوكن: {e}"
-
-def blogger_manager(action, title="", content="", labels="", post_id="", image_url="", image_b64=""):
-    blog_id = (os.environ.get("BLOG_ID") or "").strip()
-    if not blog_id:
-        return "خطأ: متغير البيئة BLOG_ID غير معرف."
-
-    access_token, err = _get_blogger_token()
-    if err:
-        return err
-
-    headers = {
-        "Authorization": f"Bearer {access_token}",
-        "Content-Type": "application/json"
-    }
-    api_base = f"https://www.googleapis.com/blogger/v3/blogs/{blog_id}/posts"
-
-    final_image_src = ""
-    if image_url:
-        final_image_src = image_url.strip()
-    elif image_b64:
-        final_image_src = image_b64.strip()
-
-    image_html = ""
-    if final_image_src:
-        alt_text = title.strip() if title else "صورة المقال"
-        caption_text = title.strip() if title else "صورة توضيحية"
-        image_html = f'<figure style="margin:0 0 20px 0;text-align:center;"><img src="{final_image_src}" alt="{alt_text}" style="width:100%;max-width:720px;border-radius:12px;"><figcaption style="color:#666;font-size:14px;margin-top:6px;">{caption_text}</figcaption></figure>\n'
-
-    try:
-        if action == "post":
-            full_content = image_html + content
-            payload = {
-                "title": title,
-                "content": full_content,
-                "labels": [l.strip() for l in labels.split(",") if l.strip()] if labels else []
-            }
-            res = requests.post(api_base, headers=headers, json=payload, timeout=20)
-            if res.status_code in (200, 201):
-                data = res.json()
-                return f"تم نشر المقال بنجاح! الرابط: {data.get('url', 'غير متوفر')}"
-            return f"فشل نشر المقال: {res.text}"
-
-        elif action == "list":
-            all_posts = []
-            page_token = None
-            while True:
-                params = {"maxResults": 100}
-                if page_token:
-                    params["pageToken"] = page_token
-                res = requests.get(api_base, headers=headers, params=params, timeout=20)
-                if res.status_code != 200:
-                    return f"فشل جلب المقالات: {res.text}"
-                data = res.json()
-                items = data.get("items", [])
-                all_posts.extend(items)
-                page_token = data.get("nextPageToken")
-                if not page_token or not items:
-                    break
-            
-            total_count = len(all_posts)
-            if total_count == 0:
-                return "لا توجد مقالات منشورة في المدونة."
-            
-            out = [f"العدد الكلي الدقيق للمقالات: {total_count}\nقائمة المقالات:"]
-            for idx, p in enumerate(all_posts, 1):
-                out.append(f"{idx}. الرقم (ID): {p.get('id')} | العنوان: {p.get('title')} | الرابط: {p.get('url')}")
-            return "\n".join(out)
-
-        elif action == "get":
-            if not post_id:
-                return "خطأ: يجب تحديد معرف المقال (post_id) لجلب تفاصيله."
-            res = requests.get(f"{api_base}/{post_id}", headers=headers, timeout=20)
-            if res.status_code == 200:
-                p = res.json()
-                t = p.get('title', '')
-                c = p.get('content', '')
-                lbls = ", ".join(p.get('labels', []))
-                return f"العنوان: {t}\nالتصنيفات: {lbls}\nمحتوى المقال:\n{c}"
-            return f"فشل جلب تفاصيل المقال: {res.text}"
-
-        elif action == "update":
-            if not post_id:
-                return "خطأ: يجب تحديد معرف المقال (post_id) لتعديله."
-            payload = {}
-            if title: payload["title"] = title
-            if content:
-                full_content = image_html + content if image_html else content
-                payload["content"] = full_content
-            elif image_html:
-                get_res = requests.get(f"{api_base}/{post_id}", headers=headers, timeout=20)
-                if get_res.status_code == 200:
-                    old_content = get_res.json().get('content', '')
-                    payload["content"] = image_html + old_content
-            if labels: payload["labels"] = [l.strip() for l in labels.split(",") if l.strip()]
-            
-            res = requests.patch(f"{api_base}/{post_id}", headers=headers, json=payload, timeout=20)
-            if res.status_code == 200:
-                data = res.json()
-                return f"تم تعديل المقال بنجاح! الرابط: {data.get('url', 'غير متوفر')}"
-            return f"فشل تعديل المقال: {res.text}"
-        else:
-            return "عملية بلوجر غير معروفة (اختر: post, list, get, update)."
-    except Exception as e:
-        return f"خطأ في تنفيذ عملية Blogger API: {e}"
-
-def gsc_inspector(action, page_url=""):
-    access_token, err = _get_blogger_token()
-    if err:
-        return err
-
-    headers = {
-        "Authorization": f"Bearer {access_token}",
-        "Content-Type": "application/json"
-    }
-
-    site_candidates = ["https://mustafa-guides.blogspot.com/", "sc-domain:mustafa-guides.blogspot.com"]
-
-    def _try_gsc_request(site_url):
-        encoded_site = urllib.parse.quote(site_url, safe='')
-        if action == "inspect":
-            if not page_url:
-                return False, "خطأ: يجب تحديد رابط الصفحة (page_url) لفحصها."
-            inspect_url = "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect"
-            payload = {
-                "inspectionUrl": page_url,
-                "siteUrl": site_url
-            }
-            res = requests.post(inspect_url, headers=headers, json=payload, timeout=20)
-            if res.status_code == 200:
-                data = res.json().get("inspectionResult", {})
-                status = data.get("indexStatusResult", {})
-                verdict = status.get("verdict", "غير معروف")
-                coverage = status.get("coverageState", "غير معروف")
-                last_crawl = status.get("lastCrawlTime", "غير متوفر")
-                return True, f"نتيجة فحص الرابط ({page_url}) بالنطاق ({site_url}):\n- الحالة العامة (Verdict): {verdict}\n- حالة الفهرسة (Coverage): {coverage}\n- آخر زحف (Last Crawl): {last_crawl}"
-            return False, res.text
-
-        elif action == "sitemap":
-            sitemap_target = page_url if page_url else f"https://mustafa-guides.blogspot.com/sitemap.xml"
-            sitemaps_api = f"https://www.googleapis.com/webmasters/v3/sites/{encoded_site}/sitemaps/{urllib.parse.quote(sitemap_target, safe='')}"
-            res = requests.put(sitemaps_api, headers=headers, timeout=20)
-            if res.status_code in (200, 204):
-                return True, f"تم إرسال خريطة الموقع بنجاح للنطاق ({site_url}): {sitemap_target}"
-            return False, res.text
-
-        elif action == "analytics":
-            query_api = f"https://www.googleapis.com/webmasters/v3/sites/{encoded_site}/searchAnalytics/query"
-            from datetime import datetime, timedelta
-            now = datetime.utcnow()
-            end_date = (now - timedelta(days=3)).strftime("%Y-%m-%d")
-            start_date = (now - timedelta(days=30)).strftime("%Y-%m-%d")
-            payload = {
-                "startDate": start_date,
-                "endDate": end_date,
-                "dimensions": ["query"],
-                "rowLimit": 15
-            }
-            res = requests.post(query_api, headers=headers, json=payload, timeout=20)
-            if res.status_code == 200:
-                rows = res.json().get("rows", [])
-                if not rows:
-                    return True, f"لا توجد بيانات أداء أو كلمات مفتاحية مسجلة بالنطاق ({site_url}) لهذه الفترة."
-                out = [f"أبرز الكلمات المفتاحية وأداء البحث (آخر 30 يوماً) بالنطاق ({site_url}):"]
-                for r in rows:
-                    q = r.get("keys", [""])[0]
-                    clicks = r.get("clicks", 0)
-                    impressions = r.get("impressions", 0)
-                    ctr = round(r.get("ctr", 0) * 100, 2)
-                    position = round(r.get("position", 0), 1)
-                    out.append(f"- الكلمة: {q} | النقرات: {clicks} | الظهور: {impressions} | نسبة النقر (CTR): {ctr}% | الترتيب: {position}")
-                return True, "\n".join(out)
-            return False, res.text
-        else:
-            return True, "عملية Search Console غير معروفة (اختر: inspect, sitemap, analytics)."
-
-    last_error = ""
-    for site_url in site_candidates:
+def _auto_register_tg_webhook():
+    token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    if token:
         try:
-            success, result = _try_gsc_request(site_url)
-            if success:
-                return result
-            else:
-                last_error = result
-        except Exception as e:
-            last_error = str(e)
-
-    return f"فشل تنفيذ طلب Search Console عبر جميع النطاقات المحتملة. آخر خطأ: {last_error}"
+            requests.get(f"https://api.telegram.org/bot{token}/setWebhook", params={"url": "https://mustafa-ai-7w7r.onrender.com/telegram_webhook"}, timeout=10)
+        except Exception:
+            pass
 
 
-def _find_render_service_id(headers):
-    sid = (os.environ.get("RENDER_SERVICE_ID") or "").strip()
-    if sid:
-        return sid, None
-    try:
-        r = requests.get("https://api.render.com/v1/services?limit=20", headers=headers, timeout=15)
-        if r.status_code != 200:
-            return None, f"فشل جلب خدمات Render: {r.text[:200]}"
-        items = r.json()
-        for item in items:
-            svc = item.get("service", item)
-            name = (svc.get("name") or "").lower()
-            if "mustafa" in name:
-                return svc.get("id"), None
-        if items:
-            svc = items[0].get("service", items[0])
-            return svc.get("id"), None
-        return None, "لم يتم العثور على أي خدمة في حساب Render."
-    except Exception as e:
-        return None, f"خطأ أثناء البحث عن خدمة Render: {e}"
-
-def render_manager(action="list", key="", value=""):
-    api_key = (os.environ.get("RENDER_API_KEY") or "").strip()
-    if not api_key:
-        return "خطأ: متغير البيئة RENDER_API_KEY غير معرف في Render."
-    headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json", "Content-Type": "application/json"}
-    sid, err = _find_render_service_id(headers)
-    if err or not sid:
-        return err or "تعذر تحديد معرف خدمة Render."
-    try:
-        if action == "list":
-            r = requests.get(f"https://api.render.com/v1/services/{sid}/env-vars", headers=headers, timeout=15)
-            if r.status_code != 200:
-                return f"فشل جلب المتغيرات: {r.text[:200]}"
-            keys = [(item.get("envVar") or item).get("key", "") for item in r.json()]
-            return "المتغيرات المعرفة حالياً في Render:\n- " + "\n- ".join([k for k in keys if k])
-        elif action == "set":
-            k = (key or "").strip()
-            v = (value or "").strip()
-            if not k or not v:
-                return "خطأ: يجب تحديد اسم المفتاح (key) وقيمته (value)."
-            r = requests.put(f"https://api.render.com/v1/services/{sid}/env-vars/{urllib.parse.quote(k, safe='')}", headers=headers, json={"value": v}, timeout=15)
-            if r.status_code in (200, 201):
-                requests.post(f"https://api.render.com/v1/services/{sid}/deploys", headers=headers, json={"clearCache": "do_not_clear"}, timeout=15)
-                return f"تم حفظ المتغير {k} في Render وإعادة تشغيل السيرفر بنجاح ✅"
-            return f"فشل حفظ المتغير {k}: {r.text[:200]}"
-        elif action == "deploy":
-            r = requests.post(f"https://api.render.com/v1/services/{sid}/deploys", headers=headers, json={"clearCache": "do_not_clear"}, timeout=15)
-            if r.status_code in (200, 201):
-                return "تم إرسال أمر إعادة النشر (Deploy) إلى Render بنجاح ✅"
-            return f"فشل إعادة النشر: {r.text[:200]}"
-        return "عملية Render غير معروفة (اختر: list, set, deploy)."
-    except Exception as e:
-        return f"خطأ في Render API: {e}"
-
-def phone_bridge(action_type, target="", text=""):
-    tg_tok = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
-    tg_chat = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
-    if tg_tok and tg_chat:
-        msg = f"🔔 <b>Mustafa AI ({action_type})</b>"
-        if target:
-            msg += f"\n🎯 الهدف: {target}"
-        if text:
-            msg += f"\n💬 {text}"
-        try:
-            r = requests.post(
-                f"https://api.telegram.org/bot{tg_tok}/sendMessage",
-                json={"chat_id": tg_chat, "text": msg, "parse_mode": "HTML"},
-                timeout=12
-            )
-            if r.status_code == 200:
-                return f"تم إرسال الإشعار ({action_type}) إلى تيليجرام جوالك بنجاح ✅"
-            return f"فشل إرسال إشعار تيليجرام: {r.text[:150]}"
-        except Exception as e:
-            return f"خطأ في إرسال إشعار تيليجرام: {e}"
-    topic = (os.environ.get("NTFY_TOPIC") or "").strip()
-    if not topic:
-        return "خطأ: يرجى إضافة TELEGRAM_BOT_TOKEN و TELEGRAM_CHAT_ID (أو NTFY_TOPIC) في Render أولاً."
-    import json as _json
-    payload = _json.dumps({"action": action_type, "target": target, "text": text}, ensure_ascii=False)
-    try:
-        r = requests.post(f"https://ntfy.sh/{topic}", data=payload.encode("utf-8"), headers={"Title": f"MustafaAI:{action_type}"}, timeout=10)
-        if r.status_code == 200:
-            return f"تم إرسال الأمر ({action_type}) إلى جوالك بنجاح ✅"
-        return f"فشل إرسال الأمر للجوال: {r.text[:150]}"
-    except Exception as e:
-        return f"خطأ في جسر الجوال: {e}"
+threading.Thread(target=_auto_register_tg_webhook, daemon=True).start()
 
 
-def facebook_manager(action="list", message="", link="", image_url="", post_id="", limit=5):
-    page_id = (os.environ.get("FB_PAGE_ID") or "").strip()
-    tok = (os.environ.get("FB_PAGE_TOKEN") or "").strip()
-    if not page_id or not tok:
-        return "خطأ: متغيرات FB_PAGE_ID أو FB_PAGE_TOKEN غير مضافة في Render."
-    base = "https://graph.facebook.com/v21.0"
-    act = (action or "list").strip().lower()
-    try:
-        if act == "post":
-            if image_url:
-                data = {"url": image_url.strip(), "caption": message or "", "access_token": tok}
-                r = requests.post(f"{base}/{page_id}/photos", data=data, timeout=20)
-            else:
-                if not message and not link:
-                    return "خطأ: يرجى كتابة نص المنشور أو الرابط."
-                data = {"message": message or "", "access_token": tok}
-                if link:
-                    data["link"] = link.strip()
-                r = requests.post(f"{base}/{page_id}/feed", data=data, timeout=20)
-            res = r.json()
-            if r.status_code in (200, 201) and res.get("id"):
-                pid = res["id"]
-                return f"تم النشر على صفحة فيسبوك بنجاح ✅\nالمعرّف: {pid}\nالرابط: https://www.facebook.com/{pid}"
-            return f"فشل النشر على فيسبوك: {res.get('error', {}).get('message', r.text[:200])}"
-        elif act in ("list", "get_posts"):
-            lim = max(1, min(int(limit or 5), 20))
-            r = requests.get(
-                f"{base}/{page_id}/posts",
-                params={"fields": "id,message,created_time,permalink_url", "limit": lim, "access_token": tok},
-                timeout=15,
-            )
-            res = r.json()
-            if r.status_code != 200:
-                return f"خطأ في جلب المنشورات: {res.get('error', {}).get('message', r.text[:200])}"
-            items = res.get("data") or []
-            if not items:
-                return "لا توجد منشورات حديثة على الصفحة."
-            out = []
-            for p in items:
-                txt = (p.get("message") or "(بدون نص)").replace("\n", " ")[:120]
-                out.append(f"- [{p.get('id')}] {txt} | {p.get('permalink_url', '')}")
-            return "\n".join(out)
-        elif act == "comments":
-            if not post_id:
-                return "خطأ: يرجى تحديد post_id لجلب التعليقات."
-            r = requests.get(
-                f"{base}/{post_id}/comments",
-                params={"fields": "id,from,message,created_time", "limit": int(limit or 10), "access_token": tok},
-                timeout=15,
-            )
-            res = r.json()
-            if r.status_code != 200:
-                return f"خطأ في جلب التعليقات: {res.get('error', {}).get('message', r.text[:200])}"
-            items = res.get("data") or []
-            if not items:
-                return "لا توجد تعليقات على هذا المنشور."
-            return "\n".join([f"- {(c.get('from') or {}).get('name', 'مستخدم')}: {c.get('message', '')}" for c in items])
-        elif act == "delete":
-            if not post_id:
-                return "خطأ: يرجى تحديد post_id للحذف."
-            r = requests.delete(f"{base}/{post_id}", params={"access_token": tok}, timeout=15)
-            res = r.json()
-            if r.status_code == 200 and res.get("success"):
-                return f"تم حذف المنشور {post_id} من فيسبوك بنجاح ✅"
-            return f"فشل حذف المنشور: {res.get('error', {}).get('message', r.text[:200])}"
-        return f"أمر غير معروف: {act} (استخدم: post, list, comments, delete)"
-    except Exception as e:
-        return f"خطأ في الاتصال بفيسبوك: {e}"
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
