@@ -17,11 +17,20 @@ def read_pdf(file_stream):
 
 def read_url(u):
     try:
-        r = requests.get(u, headers=H, timeout=15)
+        r = requests.get(u, headers=H, timeout=7, allow_redirects=True)
         t = re.sub(r"<(script|style).*?>.*?</\1>", "", r.text, flags=re.S)
-        return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", t)).strip()[:4500]
+        clean = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", t)).strip()
+        if r.status_code == 200 and len(clean) >= 400 and "news.google.com" not in u:
+            return clean[:5000]
+    except Exception:
+        pass
+    try:
+        jr = requests.get(f"https://r.jina.ai/{u}", headers=H, timeout=10)
+        if jr.status_code == 200 and jr.text.strip():
+            return jr.text.strip()[:5000]
     except Exception as e:
         return f"تعذر فتح الرابط: {e}"
+    return "تعذر فتح الرابط."
 
 def web_search(q):
     results = []
