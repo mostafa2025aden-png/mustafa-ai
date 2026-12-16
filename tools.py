@@ -26,11 +26,22 @@ def read_url(u):
 def web_search(q):
     results = []
     seen_links = set()
+
     try:
-        url = "https://r.jina.ai/https://www.google.com/search?q=" + urllib.parse.quote(q)
-        r = requests.get(url, headers=H, timeout=6)
-        if r.status_code == 200 and r.text.strip():
-            return r.text[:6000]
+        rss_url = f"https://news.google.com/rss/search?q={urllib.parse.quote(q)}&hl=ar&gl=YE&ceid=YE:ar"
+        r_rss = requests.get(rss_url, headers=H, timeout=5)
+        if r_rss.status_code == 200:
+            root = ET.fromstring(r_rss.content)
+            for item in root.findall(".//item")[:6]:
+                title_elem = item.find("title")
+                link_elem = item.find("link")
+                pub_date = item.find("pubDate")
+                title_text = title_elem.text if title_elem is not None and title_elem.text else "بدون عنوان"
+                link_text = link_elem.text if link_elem is not None and link_elem.text else ""
+                date_text = pub_date.text if pub_date is not None and pub_date.text else ""
+                if link_text and link_text not in seen_links:
+                    seen_links.add(link_text)
+                    results.append(f"📌 العنوان: {title_text}\n📝 تاريخ النشر: {date_text}\n🔗 الرابط: {link_text}")
     except Exception:
         pass
 
@@ -60,28 +71,19 @@ def web_search(q):
     except Exception:
         pass
 
-    if not results:
-        try:
-            rss_url = f"https://news.google.com/rss/search?q={urllib.parse.quote(q)}&hl=ar&gl=YE&ceid=YE:ar"
-            r_rss = requests.get(rss_url, headers=H, timeout=4)
-            if r_rss.status_code == 200:
-                root = ET.fromstring(r_rss.content)
-                for item in root.findall(".//item")[:6]:
-                    title_elem = item.find("title")
-                    link_elem = item.find("link")
-                    pub_date = item.find("pubDate")
-                    title_text = title_elem.text if title_elem is not None and title_elem.text else "بدون عنوان"
-                    link_text = link_elem.text if link_elem is not None and link_elem.text else ""
-                    date_text = pub_date.text if pub_date is not None and pub_date.text else ""
-                    if link_text and link_text not in seen_links:
-                        seen_links.add(link_text)
-                        results.append(f"📌 العنوان: {title_text}\n📝 تاريخ النشر: {date_text}\n🔗 الرابط: {link_text}")
-        except Exception:
-            pass
-
     if results:
-        return "\n---\n".join(results[:6])
-    
+        return "\n---\n".join(results[:8])
+
+    try:
+        url = "https://r.jina.ai/https://www.google.com/search?q=" + urllib.parse.quote(q)
+        r = requests.get(url, headers=H, timeout=7)
+        txt = (r.text or "").strip()
+        bad_markers = ["unusual traffic", "sorry/index", "captcha", "enable javascript"]
+        if r.status_code == 200 and txt and not any(b in txt.lower() for b in bad_markers):
+            return txt[:6000]
+    except Exception:
+        pass
+
     return "تعذر جلب نتائج بحث نصية مباشرة."
 
 def run_python(code):
@@ -495,3 +497,73 @@ def gsc_inspector(action, page_url=""):
             last_error = str(e)
 
     return f"فشل تنفيذ طلب Search Console عبر جميع النطاقات المحتملة. آخر خطأ: {last_error}"
+
+
+def _find_render_service_id(headers):
+    sid = (os.environ.get("RENDER_SERVICE_ID") or "").strip()
+    if sid:
+        return sid, None
+    try:
+        r = requests.get("https://api.render.com/v1/services?limit=20", headers=headers, timeout=15)
+        if r.status_code != 200:
+            return None, f"فشل جلب خدمات Render: {r.text[:200]}"
+        items = r.json()
+        for item in items:
+            svc = item.get("service", item)
+            name = (svc.get("name") or "").lower()
+            if "mustafa" in name:
+                return svc.get("id"), None
+        if items:
+            svc = items[0].get("service", items[0])
+            return svc.get("id"), None
+        return None, "لم يتم العثور على أي خدمة في حساب Render."
+    except Exception as e:
+        return None, f"خطأ أثناء البحث عن خدمة Render: {e}"
+
+def render_manager(action="list", key="", value=""):
+    api_key = (os.environ.get("RENDER_API_KEY") or "").strip()
+    if not api_key:
+        return "خطأ: متغير البيئة RENDER_API_KEY غير معرف في Render."
+    headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json", "Content-Type": "application/json"}
+    sid, err = _find_render_service_id(headers)
+    if err or not sid:
+        return err or "تعذر تحديد معرف خدمة Render."
+    try:
+        if action == "list":
+            r = requests.get(f"https://api.render.com/v1/services/{sid}/env-vars", headers=headers, timeout=15)
+            if r.status_code != 200:
+                return f"فشل جلب المتغيرات: {r.text[:200]}"
+            keys = [(item.get("envVar") or item).get("key", "") for item in r.json()]
+            return "المتغيرات المعرفة حالياً في Render:\n- " + "\n- ".join([k for k in keys if k])
+        elif action == "set":
+            k = (key or "").strip()
+            v = (value or "").strip()
+            if not k or not v:
+                return "خطأ: يجب تحديد اسم المفتاح (key) وقيمته (value)."
+            r = requests.put(f"https://api.render.com/v1/services/{sid}/env-vars/{urllib.parse.quote(k, safe='')}", headers=headers, json={"value": v}, timeout=15)
+            if r.status_code in (200, 201):
+                requests.post(f"https://api.render.com/v1/services/{sid}/deploys", headers=headers, json={"clearCache": "do_not_clear"}, timeout=15)
+                return f"تم حفظ المتغير {k} في Render وإعادة تشغيل السيرفر بنجاح ✅"
+            return f"فشل حفظ المتغير {k}: {r.text[:200]}"
+        elif action == "deploy":
+            r = requests.post(f"https://api.render.com/v1/services/{sid}/deploys", headers=headers, json={"clearCache": "do_not_clear"}, timeout=15)
+            if r.status_code in (200, 201):
+                return "تم إرسال أمر إعادة النشر (Deploy) إلى Render بنجاح ✅"
+            return f"فشل إعادة النشر: {r.text[:200]}"
+        return "عملية Render غير معروفة (اختر: list, set, deploy)."
+    except Exception as e:
+        return f"خطأ في Render API: {e}"
+
+def phone_bridge(action_type, target="", text=""):
+    topic = (os.environ.get("NTFY_TOPIC") or "").strip()
+    if not topic:
+        return "خطأ: متغير البيئة NTFY_TOPIC غير معرف. أرسل اسم قناة ntfy لحفظها عبر render_manager أولاً."
+    import json as _json
+    payload = _json.dumps({"action": action_type, "target": target, "text": text}, ensure_ascii=False)
+    try:
+        r = requests.post(f"https://ntfy.sh/{topic}", data=payload.encode("utf-8"), headers={"Title": f"MustafaAI:{action_type}"}, timeout=10)
+        if r.status_code == 200:
+            return f"تم إرسال الأمر ({action_type}) إلى جوالك بنجاح ✅"
+        return f"فشل إرسال الأمر للجوال: {r.text[:150]}"
+    except Exception as e:
+        return f"خطأ في جسر الجوال: {e}"
