@@ -665,3 +665,53 @@ def facebook_manager(action="list", message="", link="", image_url="", post_id="
         return f"أمر غير معروف: {act} (استخدم: post, list, comments, delete)"
     except Exception as e:
         return f"خطأ في الاتصال بفيسبوك: {e}"
+
+
+def google_bridge(action="gmail_list", query="", id="", to="", subject="", body="", title="", name="", content="", file_id="", limit=10):
+    url = (os.environ.get("GOOGLE_BRIDGE_URL") or "").strip()
+    secret = (os.environ.get("GOOGLE_BRIDGE_SECRET") or "mustafa_bridge_2026_x9k").strip()
+    if not url:
+        return "خطأ: متغير GOOGLE_BRIDGE_URL غير مضاف في Render."
+    act = (action or "gmail_list").strip()
+    payload = {
+        "secret": secret,
+        "action": act,
+        "query": query or "",
+        "id": id or "",
+        "to": to or "",
+        "subject": subject or "",
+        "body": body or "",
+        "title": title or "",
+        "name": name or "",
+        "content": content or "",
+        "file_id": file_id or "",
+        "limit": int(limit or 10),
+    }
+    try:
+        r = requests.post(url, json=payload, timeout=30)
+        res = r.json()
+        if not res.get("ok"):
+            return f"خطأ من جسر جوجل: {res.get('error', r.text[:200])}"
+        if act == "gmail_list":
+            msgs = res.get("messages") or []
+            if not msgs:
+                return "لا توجد رسائل مطابقة في Gmail."
+            return "\n".join([f"- [{m.get('id')}] {m.get('subject', '(بدون عنوان)')} | من: {m.get('from', '')} | {m.get('snippet', '')}" for m in msgs])
+        elif act == "gmail_read":
+            return f"العنوان: {res.get('subject', '')}\nمن: {res.get('from', '')}\nالتاريخ: {res.get('date', '')}\n\n{res.get('body', '')}"
+        elif act == "gmail_send":
+            return f"تم إرسال البريد الإلكتروني إلى {res.get('to', '')} بنجاح ✅"
+        elif act == "gmail_draft":
+            return f"تم حفظ المسودة في Gmail بنجاح ✅ (ID: {res.get('id', '')})"
+        elif act == "drive_list":
+            files = res.get("files") or []
+            if not files:
+                return "لا توجد ملفات مطابقة في Google Drive."
+            return "\n".join([f"- [{fl.get('id')}] {fl.get('name', '')} ({fl.get('mimeType', '')}) | {fl.get('url', '')}" for fl in files])
+        elif act == "drive_read":
+            return f"اسم الملف: {res.get('name', '')}\n\n{res.get('content', '')}"
+        elif act in ("drive_create_doc", "drive_create_file"):
+            return f"تم الإنشاء في Google Drive بنجاح ✅\nالمعرّف: {res.get('id', '')}\nالرابط: {res.get('url', '')}"
+        return str(res)
+    except Exception as e:
+        return f"خطأ في الاتصال بجسر Google Drive/Gmail: {e}"
