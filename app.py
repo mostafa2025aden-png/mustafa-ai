@@ -468,5 +468,79 @@ def chat():
     return jsonify({"reply": rp, "audio": audio_url, "image": media.get("image"), "video": media.get("video")})
 
 
+def _tg_process_and_reply(chat_id, text):
+    token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    if not token:
+        return
+    try:
+        if text == "/start":
+            requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": chat_id, "text": "👑 أهلاً بك يا مصطفى! بوت Mustafa AI متصل الآن بالكامل. أرسل أي سؤال أو أمر وسأنفذه فوراً."}, timeout=10)
+            return
+        db = get_db()
+        mems = "\n".join([x[0] for x in db.execute("SELECT fact FROM mems WHERE username=?", ("مصطفى",)).fetchall()])
+        hist = "\n".join([f"{x[0]}:{x[1][:150]}" for x in db.execute("SELECT sender, text FROM msgs WHERE room_id=1 ORDER BY id DESC LIMIT 6", ()).fetchall()[::-1]])
+        db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (1, "user", f"[Telegram] {text}", "", ""))
+        db.commit()
+        db.close()
+
+        rp, media = run_agent(text, "مصطفى", mems, hist)
+
+        db = get_db()
+        mtype = "video" if "video" in media else ("image" if "image" in media else "")
+        murl = media.get("video") or media.get("image") or ""
+        db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (1, "ai", rp, mtype, murl))
+        db.commit()
+        db.close()
+
+        if media.get("image") and str(media["image"]).startswith("http"):
+            requests.post(f"https://api.telegram.org/bot{token}/sendPhoto", json={"chat_id": chat_id, "photo": media["image"], "caption": (rp or "")[:900]}, timeout=20)
+        else:
+            out_txt = rp or "تم التنفيذ ✅"
+            for i in range(0, len(out_txt), 3800):
+                requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": chat_id, "text": out_txt[i:i+3800]}, timeout=15)
+    except Exception as e:
+        try:
+            requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": chat_id, "text": f"⚠️ خطأ أثناء التنفيذ: {e}"}, timeout=10)
+        except Exception:
+            pass
+
+
+@app.route("/telegram_webhook", methods=["POST"])
+def telegram_webhook():
+    upd = request.get_json(silent=True) or {}
+    msg_obj = upd.get("message") or {}
+    chat_id = str((msg_obj.get("chat") or {}).get("id", "")).strip()
+    allowed_id = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
+    text = (msg_obj.get("text") or "").strip()
+    if not allowed_id or chat_id != allowed_id or not text:
+        return jsonify({"ok": True}), 200
+    threading.Thread(target=_tg_process_and_reply, args=(chat_id, text), daemon=True).start()
+    return jsonify({"ok": True}), 200
+
+
+@app.route("/setup_telegram", methods=["GET"])
+def setup_telegram():
+    if not _is_authorized_cron():
+        return jsonify({"ok": False, "error": "غير مصرح"}), 401
+    token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    if not token:
+        return jsonify({"ok": False, "error": "TELEGRAM_BOT_TOKEN غير معرف"}), 400
+    wh_url = "https://mustafa-ai-7w7r.onrender.com/telegram_webhook"
+    r = requests.get(f"https://api.telegram.org/bot{token}/setWebhook", params={"url": wh_url}, timeout=15).json()
+    return jsonify(r)
+
+
+def _auto_register_tg_webhook():
+    token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    if token:
+        try:
+            requests.get(f"https://api.telegram.org/bot{token}/setWebhook", params={"url": "https://mustafa-ai-7w7r.onrender.com/telegram_webhook"}, timeout=10)
+        except Exception:
+            pass
+
+
+threading.Thread(target=_auto_register_tg_webhook, daemon=True).start()
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
