@@ -1,7 +1,7 @@
 import os, re, json, base64, random, string, threading, requests, datetime, traceback
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
-from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector, render_manager, phone_bridge
+from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector, render_manager, phone_bridge, facebook_manager
 
 try:
     from ui import HTML_UI
@@ -149,7 +149,8 @@ ALL_TOOLS = [{"function_declarations": [
     {"name": "gsc_inspector", "description": "Inspect URL, sitemap, or search analytics in Google Search Console (action: inspect, sitemap, analytics).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "page_url": {"type": "STRING"}, "url": {"type": "STRING"}}, "required": ["action"]}},
     {"name": "self_upgrade_bot", "description": "Read or safely patch a file in GitHub repo. Always prefer action='edit' with old_text and new_text instead of overwriting whole files.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "old_text": {"type": "STRING"}, "new_text": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}},
     {"name": "render_manager_bot", "description": "Manage Render environment variables and redeploy (action: list, set, deploy).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "key": {"type": "STRING"}, "value": {"type": "STRING"}}, "required": ["action"]}},
-    {"name": "phone_bridge_bot", "description": "Send automation command to user's Android phone via ntfy/MacroDroid.", "parameters": {"type": "OBJECT", "properties": {"action_type": {"type": "STRING"}, "target": {"type": "STRING"}, "text": {"type": "STRING"}}, "required": ["action_type"]}}
+    {"name": "phone_bridge_bot", "description": "Send automation command to user's Android phone via ntfy/MacroDroid.", "parameters": {"type": "OBJECT", "properties": {"action_type": {"type": "STRING"}, "target": {"type": "STRING"}, "text": {"type": "STRING"}}, "required": ["action_type"]}},
+    {"name": "facebook_manager_bot", "description": "Manage user's Facebook Page (action: post, list, comments, delete).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "message": {"type": "STRING"}, "link": {"type": "STRING"}, "image_url": {"type": "STRING"}, "post_id": {"type": "STRING"}, "limit": {"type": "INTEGER"}}, "required": ["action"]}}
 ]}]
 
 
@@ -287,6 +288,8 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
                 out = render_manager(args.get("action", "list"), args.get("key", ""), args.get("value", ""))
             elif fn == "phone_bridge_bot":
                 out = phone_bridge(args.get("action_type", "notify"), args.get("target", ""), args.get("text", ""))
+            elif fn == "facebook_manager_bot":
+                out = facebook_manager(args.get("action", "list"), args.get("message", ""), args.get("link", ""), args.get("image_url", ""), args.get("post_id", ""), args.get("limit", 5))
             else:
                 out = "أداة غير معروفة."
             fresp.append({"functionResponse": {"name": fn, "response": {"result": str(out)}}})
@@ -466,6 +469,8 @@ def chat():
     db.commit()
     db.close()
     return jsonify({"reply": rp, "audio": audio_url, "image": media.get("image"), "video": media.get("video")})
+
+
 
 
 def _tg_process_and_reply(chat_id, text):
