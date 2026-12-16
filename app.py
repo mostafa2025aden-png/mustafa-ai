@@ -156,8 +156,8 @@ ALL_TOOLS = [{"function_declarations": [
 def select_models_for_prompt(prompt):
     heavy_keywords = ["مقال", "انشر", "حدّث", "حدث", "blogger", "self_upgrade", "app.py", "tools.py", "pro_seo.py", "فحص المدونة"]
     if any(k in prompt.lower() for k in heavy_keywords):
-        return ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
-    return ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+        return ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
+    return ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash"]
 
 
 def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
@@ -205,19 +205,24 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
             "toolConfig": {"functionCallingConfig": {"mode": t_mode}}
         }
         res = None
-        last_err = ""
-        for model_name in models_to_try:
-            try:
-                r = requests.post(f"https://{d}/v1beta/models/{model_name}:generateContent", headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=90).json()
-                if "candidates" in r:
-                    res = r
-                    break
-                last_err = f"{model_name}: {str(r.get('error', r))[:180]}"
-            except Exception as e:
-                last_err = f"{model_name}: {e}"
-                continue
+        errs = []
+        keys_to_try = [k for k in [GEMINI_KEY, (os.environ.get("GEMINI_API_KEY_2") or "").strip()] if k]
+        for api_k in keys_to_try:
+            for model_name in models_to_try:
+                try:
+                    r = requests.post(f"https://{d}/v1beta/models/{model_name}:generateContent", headers={"x-goog-api-key": api_k}, json=payload, timeout=90).json()
+                    if "candidates" in r:
+                        res = r
+                        break
+                    errs.append(f"{model_name}: {str(r.get('error', r))[:110]}")
+                except Exception as e:
+                    errs.append(f"{model_name}: {e}")
+                    continue
+            if res:
+                break
         if not res:
-            send_notify(f"⚠️ تنبيه: تعذر الاتصال بنموذج Gemini في Mustafa AI.\n<code>{last_err}</code>")
+            err_txt = " | ".join(errs)[:400]
+            send_notify(f"⚠️ تنبيه: تعذر الاتصال بنموذج Gemini في Mustafa AI.\n<code>{err_txt}</code>")
             return "عذراً يا مصطفى، واجهنا ضغطاً مؤقتاً، أعد المحاولة الآن.", media
         cparts = res["candidates"][0]["content"]["parts"]
         fcalls = [p["functionCall"] for p in cparts if "functionCall" in p]
