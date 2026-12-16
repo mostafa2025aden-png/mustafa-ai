@@ -1,7 +1,7 @@
 import os, re, json, base64, random, string, threading, requests, datetime, traceback
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
-from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector, render_manager, phone_bridge, facebook_manager
+from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector, render_manager, phone_bridge, facebook_manager, google_bridge
 
 try:
     from ui import HTML_UI
@@ -150,7 +150,8 @@ ALL_TOOLS = [{"function_declarations": [
     {"name": "self_upgrade_bot", "description": "Read or safely patch a file in GitHub repo. Always prefer action='edit' with old_text and new_text instead of overwriting whole files.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "filename": {"type": "STRING"}, "old_text": {"type": "STRING"}, "new_text": {"type": "STRING"}, "content": {"type": "STRING"}}, "required": ["action", "filename"]}},
     {"name": "render_manager_bot", "description": "Manage Render environment variables and redeploy (action: list, set, deploy).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "key": {"type": "STRING"}, "value": {"type": "STRING"}}, "required": ["action"]}},
     {"name": "phone_bridge_bot", "description": "Send automation command to user's Android phone via ntfy/MacroDroid.", "parameters": {"type": "OBJECT", "properties": {"action_type": {"type": "STRING"}, "target": {"type": "STRING"}, "text": {"type": "STRING"}}, "required": ["action_type"]}},
-    {"name": "facebook_manager_bot", "description": "Manage user's Facebook Page (action: post, list, comments, delete).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "message": {"type": "STRING"}, "link": {"type": "STRING"}, "image_url": {"type": "STRING"}, "post_id": {"type": "STRING"}, "limit": {"type": "INTEGER"}}, "required": ["action"]}}
+    {"name": "facebook_manager_bot", "description": "Manage user's Facebook Page (action: post, list, comments, delete).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "message": {"type": "STRING"}, "link": {"type": "STRING"}, "image_url": {"type": "STRING"}, "post_id": {"type": "STRING"}, "limit": {"type": "INTEGER"}}, "required": ["action"]}},
+    {"name": "google_workspace_bot", "description": "Manage user's Gmail and Google Drive (action: gmail_list, gmail_read, gmail_send, gmail_draft, drive_list, drive_read, drive_create_doc, drive_create_file).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "query": {"type": "STRING"}, "id": {"type": "STRING"}, "to": {"type": "STRING"}, "subject": {"type": "STRING"}, "body": {"type": "STRING"}, "title": {"type": "STRING"}, "name": {"type": "STRING"}, "content": {"type": "STRING"}, "file_id": {"type": "STRING"}, "limit": {"type": "INTEGER"}}, "required": ["action"]}}
 ]}]
 
 
@@ -290,6 +291,8 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
                 out = phone_bridge(args.get("action_type", "notify"), args.get("target", ""), args.get("text", ""))
             elif fn == "facebook_manager_bot":
                 out = facebook_manager(args.get("action", "list"), args.get("message", ""), args.get("link", ""), args.get("image_url", ""), args.get("post_id", ""), args.get("limit", 5))
+            elif fn == "google_workspace_bot":
+                out = google_bridge(args.get("action", "gmail_list"), args.get("query", ""), args.get("id", ""), args.get("to", ""), args.get("subject", ""), args.get("body", ""), args.get("title", ""), args.get("name", ""), args.get("content", ""), args.get("file_id", ""), args.get("limit", 10))
             else:
                 out = "أداة غير معروفة."
             fresp.append({"functionResponse": {"name": fn, "response": {"result": str(out)}}})
