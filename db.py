@@ -1,18 +1,139 @@
+import os
 import sqlite3
-DB = "mustafa_cloud.db"
+import threading
+import requests
 
-def init():
-    c = sqlite3.connect(DB)
-    c.executescript("""
-    CREATE TABLE IF NOT EXISTS users(username TEXT PRIMARY KEY, password TEXT, points INT DEFAULT 10, is_owner INT DEFAULT 0);
-    CREATE TABLE IF NOT EXISTS rooms(id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, title TEXT);
-    CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY AUTOINCREMENT, room_id INT, sender TEXT, text TEXT, mtype TEXT, murl TEXT);
-    CREATE TABLE IF NOT EXISTS mems(id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, fact TEXT);
-    CREATE TABLE IF NOT EXISTS codes(code TEXT PRIMARY KEY, points INT, used INT DEFAULT 0);
-    """)
-    c.commit(); c.close()
+DB_PATH = os.environ.get("DB_PATH", "mustafa.db")
+_INIT_LOCK = threading.Lock()
+_INITIALIZED = False
+
+
+def _sheet_url():
+    return (os.environ.get("MEMORY_SHEET_URL") or "").strip()
+
+
+def _push_fact_to_sheet(username, fact):
+    url = _sheet_url()
+    if not url or not fact:
+        return
+    try:
+        requests.post(
+            url,
+            json={"username": str(username or "مصطفى"), "fact": str(fact)},
+            timeout=10,
+            allow_redirects=True,
+        )
+    except Exception:
+        pass
+
+
+def _restore_from_sheet(conn):
+    url = _sheet_url()
+    if not url:
+        return
+    try:
+        cnt = conn.execute("SELECT COUNT(*) FROM mems").fetchone()[0]
+        if cnt > 0:
+            return
+        r = requests.get(url, timeout=10, allow_redirects=True)
+        if r.status_code != 200:
+            return
+        rows = r.json()
+        if not isinstance(rows, list):
+            return
+        seen = set()
+        for row in rows:
+            if isinstance(row, list) and len(row) >= 3:
+                u = str(row[1] or "").strip()
+                f = str(row[2] or "").strip()
+                if u and f and (u, f) not in seen:
+                    seen.add((u, f))
+                    conn.execute("INSERT INTO mems(username, fact) VALUES(?,?)", (u, f))
+        conn.commit()
+    except Exception:
+        pass
+
+
+def _init_db_once():
+    global _INITIALIZED
+    if _INITIALIZED:
+        return
+    with _INIT_LOCK:
+        if _INITIALIZED:
+            return
+        conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS users("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "username TEXT UNIQUE, "
+            "password TEXT)"
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS rooms("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "username TEXT, "
+            "title TEXT)"
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS msgs("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "room_id INTEGER, "
+            "sender TEXT, "
+            "text TEXT, "
+            "mtype TEXT, "
+            "murl TEXT)"
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS mems("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "username TEXT, "
+            "fact TEXT)"
+        )
+        if conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0] == 0:
+            conn.execute("INSERT INTO rooms(username, title) VALUES(?,?)", ("مصطفى", "الرئيسية"))
+        conn.commit()
+        _restore_from_sheet(conn)
+        conn.close()
+        _INITIALIZED = True
+
+
+class PersistentDB:
+    def __init__(self, conn):
+        self._conn = conn
+        self._pending_mems = []
+
+    def execute(self, sql, params=()):
+        low = (sql or "").strip().lower()
+        if "insert into mems" in low and isinstance(params, (tuple, list)) and len(params) >= 2:
+            self._pending_mems.append((params[0], params[1]))
+        return self._conn.execute(sql, params)
+
+    def executemany(self, sql, seq_of_params):
+        return self._conn.executemany(sql, seq_of_params)
+
+    def cursor(self):
+        return self._conn.cursor()
+
+    def commit(self):
+        self._conn.commit()
+        if self._pending_mems:
+            items = list(self._pending_mems)
+            self._pending_mems.clear()
+            for u, f in items:
+                threading.Thread(target=_push_fact_to_sheet, args=(u, f), daemon=True).start()
+
+    def rollback(self):
+        self._pending_mems.clear()
+        self._conn.rollback()
+
+    def close(self):
+        self._conn.close()
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
 
 def get_db():
-    return sqlite3.connect(DB)
-
-init()
+    _init_db_once()
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    return PersistentDB(conn)
