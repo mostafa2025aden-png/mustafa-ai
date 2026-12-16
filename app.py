@@ -437,7 +437,7 @@ def chat():
         db.commit()
         db.close()
         return jsonify({"reply": rp, "audio": tts_path, "image": media.get("image"), "video": media.get("video")})
-    if any(w in msg for w in ["طور", "عدّل", "عدل", "أضف", "اضف", "برمج", "اربط", "فيديو", "مقال", "self_upgrade", "ui.py", "app.py", "tools.py"]):
+    if any(w in msg for w in ["طور", "عدّل", "عدل", "أضف", "اضف", "برمج", "اربط", "فيديو", "مقال", "self_upgrade", "ui.py", "app.py", "tools.py", "ابحث", "بحث", "خبر", "أخبار", "اخبار", "اسعار", "أسعار", "فحص"]):
         cur = db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "ai", "⏳ جاري التنفيذ في الخلفية بدون انقطاع...", "", ""))
         db.commit()
         job_id = cur.lastrowid
