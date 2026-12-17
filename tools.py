@@ -564,6 +564,23 @@ def render_manager(action="list", key="", value=""):
         return f"خطأ في Render API: {e}"
 
 def phone_bridge(action_type, target="", text=""):
+    act_l = (action_type or "").strip().lower()
+    if act_l in ("phone", "device", "cmd", "android", "shizuku", "exec"):
+        topic = (os.environ.get("NTFY_TOPIC") or "").strip()
+        if not topic:
+            return "خطأ: متغير NTFY_TOPIC غير مضاف في Render."
+        import json as _json
+        goal = (text or target or "").strip()
+        if not goal:
+            return "خطأ: لم يتم تحديد الأمر المطلوب تنفيذه على الجوال."
+        payload = _json.dumps({"action": "phone", "goal": goal}, ensure_ascii=False)
+        try:
+            r = requests.post(f"https://ntfy.sh/{topic}", data=payload.encode("utf-8"), headers={"Title": "MustafaAI:phone"}, timeout=10)
+            if r.status_code == 200:
+                return f"تم إرسال أمر التحكم بالجوال بنجاح ✅\nالأمر: {goal}"
+            return f"فشل إرسال الأمر للجوال: {r.text[:150]}"
+        except Exception as e:
+            return f"خطأ في جسر الجوال: {e}"
     tg_tok = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
     tg_chat = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
     if tg_tok and tg_chat:
