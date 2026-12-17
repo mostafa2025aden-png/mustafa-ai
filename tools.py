@@ -565,7 +565,7 @@ def render_manager(action="list", key="", value=""):
 
 def phone_bridge(action_type, target="", text=""):
     act_l = (action_type or "").strip().lower()
-    if act_l in ("phone", "device", "cmd", "android", "shizuku", "exec"):
+    if os.environ.get("NTFY_TOPIC", "").strip() and act_l not in ("notify", "notification", "alert", "reminder", "tg", "telegram"):
         topic = (os.environ.get("NTFY_TOPIC") or "").strip()
         if not topic:
             return "خطأ: متغير NTFY_TOPIC غير مضاف في Render."
