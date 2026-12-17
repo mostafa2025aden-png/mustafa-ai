@@ -550,5 +550,27 @@ def _auto_register_tg_webhook():
 threading.Thread(target=_auto_register_tg_webhook, daemon=True).start()
 
 
+@app.route("/phone/poll", methods=["GET"])
+def phone_poll():
+    secret = (os.environ.get("NTFY_TOPIC") or "").strip()
+    key = (request.args.get("key") or "").strip()
+    if not secret or key != secret:
+        return jsonify({"ok": False}), 401
+    qfile = "/tmp/phone_queue.json"
+    if not os.path.exists(qfile):
+        return jsonify({"ok": True, "goal": ""}), 200
+    try:
+        with open(qfile, "r", encoding="utf-8") as f:
+            items = json.load(f)
+    except Exception:
+        items = []
+    if not items:
+        return jsonify({"ok": True, "goal": ""}), 200
+    nxt = items.pop(0)
+    with open(qfile, "w", encoding="utf-8") as f:
+        json.dump(items, f, ensure_ascii=False)
+    return jsonify({"ok": True, "goal": nxt.get("goal", "")}), 200
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
