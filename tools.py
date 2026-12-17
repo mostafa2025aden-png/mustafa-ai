@@ -100,7 +100,7 @@ def run_python(code):
     try:
         with contextlib.redirect_stdout(buf):
             exec(code, {"__builtins__": {"print": print, "range": range, "len": len, "sum": sum, "min": min, "max": max, "round": round, "abs": abs, "int": int, "float": float, "str": str, "list": list, "dict": dict, "sorted": sorted}})
-        return buf.getvalue().strip() or "تم التنفيذ بنجاح بدون مخرجات نصية."
+        return buf.getvalue().strip() or "⚠️ لا مخرجات، لم يتم التحقق من التنفيذ."
     except Exception as e:
         return f"خطأ برمجي: {e}"
 
