@@ -1,4 +1,4 @@
-import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64
+# test, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64
 from pypdf import PdfReader
 from PIL import Image, ImageDraw, ImageFont
 import arabic_reshaper
