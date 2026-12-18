@@ -580,6 +580,10 @@ def adk_mcp_check():
 def adk_agent_check():
     from agent_adk import adk_agent_test
     return jsonify(adk_agent_test())
+@app.route("/mcp-tools-check")
+def mcp_tools_check():
+    from mcp_client import mcp_tools_test
+    return jsonify(mcp_tools_test())
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
