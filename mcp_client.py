@@ -4,14 +4,15 @@ def mcp_status():
         return {"mcp": "installed"}
     except Exception as e:
         return {"mcp": "not_installed", "error": str(e)}
+
 def mcp_tools_test():
     try:
         import asyncio
         from mcp import ClientSession
-        from mcp.client.streamable_http import streamablehttp_client
+        from mcp.client.streamable_http import streamable_http_client as streamablehttp_client
 
         async def run():
-            async with streamablehttp_client("https://mcp.deepwiki.com/mcp") as (read, write, _):
+            async with streamablehttp_client("https://mcp.deepwiki.com/mcp") as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     tools = await session.list_tools()
