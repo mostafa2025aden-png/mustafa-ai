@@ -14,7 +14,7 @@ def build_agent():
 
     return LlmAgent(
         name="mustafa_agent",
-        model="gemini-3.5-flash-lite",
+        model="gemini-3.8-flash",
         instruction=(
             "You are Mustafa AI assistant. Answer in Arabic. "
             "You have 3 master tools to reach thousands of free MCP servers: "
@@ -29,7 +29,7 @@ def build_agent():
             "come from a tool result in this conversation. "
             "If all servers fail, say honestly that the servers failed and stop. "
             "Do not fill the gap from your own knowledge. "
-            "Always mention which server the data came from."
+            "Always mention the exact server name and its full URL."
         ),
         tools=[mcp_registry_search, mcp_list_tools, mcp_call_tool],
     )
@@ -69,13 +69,22 @@ def run_adk_chat(message: str) -> dict:
                 role="user", parts=[types.Part(text=message)]
             )
             reply = ""
+            used_tools = []
             async for event in runner.run_async(
                 user_id="owner", session_id=session.id, new_message=content
             ):
+                try:
+                    for call in event.get_function_calls():
+                        used_tools.append(call.name)
+                except Exception:
+                    pass
                 if event.is_final_response() and event.content and event.content.parts:
                     reply = "".join(
                         p.text for p in event.content.parts if getattr(p, "text", None)
                     )
+            if reply:
+                proof = ", ".join(used_tools) if used_tools else "لا شيء"
+                reply = reply + "\n\n[الأدوات المستخدمة فعلياً: " + proof + "]"
             return reply
 
         text = asyncio.run(run())
