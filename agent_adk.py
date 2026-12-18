@@ -1,8 +1,203 @@
 import os
+import datetime
+import threading
 
 from mcp_client import mcp_registry_search, mcp_list_tools, mcp_call_tool
 
-MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.1-flash-lite"]
+
+_CTX = threading.local()
+
+
+def _get_media():
+    m = getattr(_CTX, "media", None)
+    if m is None:
+        m = {}
+        _CTX.media = m
+    return m
+
+
+def _get_user():
+    return getattr(_CTX, "user", "مصطفى")
+
+
+def _yemen_time_str() -> str:
+    now = datetime.datetime.utcnow() + datetime.timedelta(hours=3)
+    days_ar = {
+        "Monday": "الإثنين", "Tuesday": "الثلاثاء", "Wednesday": "الأربعاء",
+        "Thursday": "الخميس", "Friday": "الجمعة", "Saturday": "السبت", "Sunday": "الأحد",
+    }
+    return f"{now.strftime('%Y-%m-%d %I:%M %p')} ({days_ar.get(now.strftime('%A'), now.strftime('%A'))}) بتوقيت اليمن UTC+3"
+
+
+def search_web(query: str) -> str:
+    """Search the live internet for news, prices, weather, tech facts, or guides."""
+    try:
+        from tools import web_search
+        return str(web_search(query))
+    except Exception as e:
+        return f"error: {e}"
+
+
+def open_url(url: str) -> str:
+    """Read and extract text content from any public web URL."""
+    try:
+        from tools import read_url
+        return str(read_url(url))
+    except Exception as e:
+        return f"error: {e}"
+
+
+def generate_image(prompt: str, overlay_text: str = "") -> str:
+    """Generate an AI image from a detailed English prompt and attach it to the reply."""
+    try:
+        from tools import make_image
+        url = make_image(prompt, overlay_text)
+        if url:
+            _get_media()["image"] = url
+            return f"تم توليد الصورة بنجاح. الرابط: {url}"
+        return "تعذر توليد الصورة."
+    except Exception as e:
+        return f"error: {e}"
+
+
+def generate_video(script: str, prompt: str) -> str:
+    """Create a narrated Arabic MP4 video from an Arabic script and English visual prompt."""
+    try:
+        from tools import make_video
+        url = make_video(script, prompt)
+        if url:
+            _get_media()["video"] = url
+            return f"تم إنشاء الفيديو بنجاح: {url}"
+        return "تعذر إنشاء الفيديو."
+    except Exception as e:
+        return f"error: {e}"
+
+
+def run_python_code(code: str) -> str:
+    """Execute safe Python code and return printed output."""
+    try:
+        from tools import run_python
+        return str(run_python(code))
+    except Exception as e:
+        return f"error: {e}"
+
+
+def save_memory_fact(fact: str) -> str:
+    """Save an enduring fact or preference about Mustafa permanently into SQLite memory."""
+    try:
+        from db import get_db
+        db = get_db()
+        db.execute("INSERT INTO mems(username, fact) VALUES(?,?)", (_get_user(), fact))
+        db.commit()
+        db.close()
+        return "تم حفظ المعلومة في الذاكرة الدائمة بنجاح."
+    except Exception as e:
+        return f"error: {e}"
+
+
+def manage_blogger(action: str, title: str = "", content: str = "", labels: str = "", post_id: str = "", image_url: str = "") -> str:
+    """Manage Mustafa's Blogger blog posts. action: post, list, get, update."""
+    try:
+        from tools import blogger_manager
+        img = image_url or (_get_media().get("image") if str(_get_media().get("image", "")).startswith("http") else "")
+        if action in ("post", "update") and content:
+            from app import sanitize_and_enrich_article
+            content, err = sanitize_and_enrich_article(title, content, img, strict_len=(action == "post"))
+            if err:
+                return err
+        return str(blogger_manager(action, title, content, labels, post_id, image_url=img))
+    except Exception as e:
+        return f"error: {e}"
+
+
+def inspect_seo(action: str = "analytics", page_url: str = "") -> str:
+    """Inspect Google Search Console for mustafa-guides.blogspot.com. action: inspect, sitemap, analytics."""
+    try:
+        from tools import gsc_inspector
+        return str(gsc_inspector(action, page_url))
+    except Exception as e:
+        return f"error: {e}"
+
+
+def read_project_file(filename: str) -> str:
+    """Read a source file from the running Mustafa AI project directory (e.g. app.py, tools.py, agent_adk.py, mcp_client.py)."""
+    try:
+        safe = os.path.basename((filename or "").strip())
+        if not safe or not os.path.exists(safe):
+            return f"الملف غير موجود: {safe}"
+        with open(safe, "r", encoding="utf-8") as f:
+            return f.read()[:18000]
+    except Exception as e:
+        return f"error: {e}"
+
+
+def edit_project_file(filename: str, old_text: str = "", new_text: str = "", content: str = "") -> str:
+    """Safely patch a file in the GitHub repository via github_self_edit. Always prefer old_text and new_text."""
+    try:
+        from app import github_self_edit
+        safe = os.path.basename((filename or "").strip())
+        return str(github_self_edit(safe, content, f"ADK Self-Upgrade: {safe}", old_text, new_text))
+    except Exception as e:
+        return f"error: {e}"
+
+
+def manage_render(action: str = "list", key: str = "", value: str = "") -> str:
+    """Manage Render environment variables and deploys. action: list, set, deploy."""
+    try:
+        from tools import render_manager
+        return str(render_manager(action, key, value))
+    except Exception as e:
+        return f"error: {e}"
+
+
+def control_phone(action_type: str = "phone", target: str = "", text: str = "") -> str:
+    """Send an automation command to Mustafa's Android phone via phone_bridge (or Telegram notification when action_type='notify')."""
+    try:
+        from tools import phone_bridge
+        return str(phone_bridge(action_type, target, text))
+    except Exception as e:
+        return f"error: {e}"
+
+
+def manage_facebook(action: str = "list", message: str = "", link: str = "", image_url: str = "", post_id: str = "", limit: int = 5) -> str:
+    """Manage Mustafa's Facebook Page. action: post, list, comments, delete."""
+    try:
+        from tools import facebook_manager
+        return str(facebook_manager(action, message, link, image_url, post_id, limit))
+    except Exception as e:
+        return f"error: {e}"
+
+
+def manage_google_workspace(action: str = "gmail_list", query: str = "", id: str = "", to: str = "", subject: str = "", body: str = "", title: str = "", name: str = "", content: str = "", file_id: str = "", limit: int = 10) -> str:
+    """Manage Mustafa's Gmail and Google Drive. action: gmail_list, gmail_read, gmail_send, gmail_draft, drive_list, drive_read, drive_create_doc, drive_create_file."""
+    try:
+        from tools import google_bridge
+        return str(google_bridge(action, query, id, to, subject, body, title, name, content, file_id, limit))
+    except Exception as e:
+        return f"error: {e}"
+
+
+ALL_ADK_TOOLS = [
+    mcp_registry_search,
+    mcp_list_tools,
+    mcp_call_tool,
+    search_web,
+    open_url,
+    generate_image,
+    generate_video,
+    run_python_code,
+    save_memory_fact,
+    manage_blogger,
+    inspect_seo,
+    read_project_file,
+    edit_project_file,
+    manage_render,
+    control_phone,
+    manage_facebook,
+    manage_google_workspace,
+]
+
 
 def adk_status():
     try:
@@ -11,30 +206,44 @@ def adk_status():
     except Exception as e:
         return {"adk": "not_installed", "error": str(e)}
 
-def build_agent(model=None):
+
+def build_agent(model=None, mems="", hist=""):
     from google.adk.agents import LlmAgent
+
+    extra = ""
+    if mems:
+        extra += f"\n\nUser saved memories:\n{mems[:3000]}"
+    if hist:
+        extra += f"\n\nRecent conversation context:\n{hist[:2000]}"
+
+    instruction = (
+        f"[Current time: {_yemen_time_str()}]\n"
+        "You are Mustafa AI, Mustafa's unified personal assistant and blog editor "
+        "(mustafa-guides.blogspot.com). Always reply clearly in Arabic.\n"
+        "You have ALL tools combined:\n"
+        "- External MCP tools: mcp_registry_search, mcp_list_tools, mcp_call_tool.\n"
+        "- Live web tools: search_web, open_url.\n"
+        "- Media tools: generate_image (do NOT print image URL or markdown ![...] in reply), generate_video.\n"
+        "- Blog & SEO: manage_blogger (post/list/get/update), inspect_seo (inspect/sitemap/analytics).\n"
+        "- Social & Google: manage_facebook (post/list/comments/delete), manage_google_workspace (Gmail & Drive).\n"
+        "- Phone & Server: control_phone, manage_render.\n"
+        "- Code & Memory: run_python_code, read_project_file, edit_project_file (prefer old_text/new_text), save_memory_fact.\n"
+        "STRICT HONESTY RULES:\n"
+        "1) Never invent numbers, prices, weather, links, or facts that did not come from a tool result in this conversation.\n"
+        "2) When asked about an external MCP server, call mcp_registry_search, then mcp_list_tools, then mcp_call_tool; try at least 3 different servers before saying they failed, and include exact server names and full URLs.\n"
+        "3) For live news, prices, or general weather when no MCP server responds, use search_web and open_url to get verified real figures with source names and dates.\n"
+        "4) For Blogger articles: match verified sources first, aim for 1200+ words HTML with real internal links from manage_blogger(action='list'), and avoid placeholder WhatsApp links.\n"
+        "5) When asked to inspect your own files (app.py, tools.py, agent_adk.py, mcp_client.py), actually call read_project_file first — never guess line numbers."
+        + extra
+    )
 
     return LlmAgent(
         name="mustafa_agent",
         model=model or MODELS[0],
-        instruction=(
-            "You are Mustafa AI assistant. Answer in Arabic. "
-            "You have 3 master tools to reach thousands of free MCP servers: "
-            "1) mcp_registry_search: search the MCP registry by English keyword. "
-            "2) mcp_list_tools: open a server URL and see its tools and input_schema. "
-            "3) mcp_call_tool: call a tool on a server URL with arguments_json. "
-            "When a task needs external or live data, you MUST actually use the tools: "
-            "search the registry, list the server tools, then call the right tool. "
-            "If a server fails or returns an error, try the next server from the "
-            "search results. Try at least 3 different servers before giving up. "
-            "STRICT RULE: never give numbers, prices, weather, or facts that did not "
-            "come from a tool result in this conversation. "
-            "If all servers fail, say honestly that the servers failed and stop. "
-            "Do not fill the gap from your own knowledge. "
-            "Always mention the exact server name and its full URL."
-        ),
-        tools=[mcp_registry_search, mcp_list_tools, mcp_call_tool],
+        instruction=instruction,
+        tools=ALL_ADK_TOOLS,
     )
+
 
 def adk_agent_test():
     try:
@@ -42,6 +251,7 @@ def adk_agent_test():
         return {"agent": agent.name, "tools": len(agent.tools)}
     except Exception as e:
         return {"error": str(e)}
+
 
 def adk_mcp_test():
     try:
@@ -53,13 +263,17 @@ def adk_mcp_test():
     except Exception as e:
         return {"error": str(e)}
 
-def _run_once(message, model):
+
+def _run_once(message, model, mems="", hist="", user="مصطفى"):
     import asyncio
     from google.adk.runners import InMemoryRunner
     from google.genai import types
 
+    _CTX.media = {}
+    _CTX.user = user or "مصطفى"
+
     async def run():
-        runner = InMemoryRunner(agent=build_agent(model), app_name="mustafa_ai")
+        runner = InMemoryRunner(agent=build_agent(model, mems=mems, hist=hist), app_name="mustafa_ai")
         session = await runner.session_service.create_session(
             app_name="mustafa_ai", user_id="owner"
         )
@@ -84,31 +298,35 @@ def _run_once(message, model):
             reply = reply + "\n[النموذج: " + model + "]"
         return reply
 
-    return asyncio.run(run())
+    text = asyncio.run(run())
+    media = dict(_get_media())
+    return text, media
 
-def run_adk_chat(message: str) -> dict:
+
+def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مصطفى") -> dict:
     if not os.environ.get("GOOGLE_API_KEY") and os.environ.get("GEMINI_API_KEY"):
         os.environ["GOOGLE_API_KEY"] = os.environ["GEMINI_API_KEY"]
 
     last_error = ""
     for model in MODELS:
         try:
-            text = _run_once(message, model)
+            text, media = _run_once(message, model, mems=mems, hist=hist, user=user)
             if text:
-                return {"reply": text}
+                return {"reply": text, "media": media}
             last_error = "empty_reply"
         except Exception as e:
             last_error = str(e)
             continue
     return {"error": last_error}
 
+
 def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mime=None):
     adk_error = ""
     if not img_b64:
         try:
-            result = run_adk_chat(prompt)
+            result = run_adk_chat(prompt, mems=mems, hist=hist, user=user)
             if result.get("reply"):
-                return result["reply"], {}
+                return result["reply"], result.get("media") or {}
             adk_error = str(result.get("error", "unknown"))
         except Exception as e:
             adk_error = str(e)
