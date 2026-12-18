@@ -79,3 +79,13 @@ def run_adk_chat(message: str) -> dict:
         return {"reply": text}
     except Exception as e:
         return {"error": str(e)}
+
+def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mime=None):
+    if not img_b64:
+        try:
+            result = run_adk_chat(prompt)
+            if result.get("reply"):
+                return result["reply"], None
+        except Exception:
+            pass
+    return old_run_agent(prompt, user, mems, hist, img_b64=img_b64, mime=mime)
