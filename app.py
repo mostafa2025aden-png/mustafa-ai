@@ -301,7 +301,7 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
 
 
 def background_worker(job_id, full_msg, u, mems, hist, b64, mime):
-    rp, media = run_agent(full_msg, u, mems, hist, img_b64=b64, mime=mime)
+    rp, media = __import__("agent_adk").chat_with_fallback(full_msg, run_agent, u, mems, hist, b64, mime)
     db = get_db()
     mtype = "video" if "video" in media else ("image" if "image" in media else "")
     murl = media.get("video") or media.get("image") or ""
