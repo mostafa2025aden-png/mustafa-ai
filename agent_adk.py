@@ -85,7 +85,7 @@ def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mi
         try:
             result = run_adk_chat(prompt)
             if result.get("reply"):
-                return result["reply"], None
+                return result["reply"], {}
         except Exception:
             pass
     return old_run_agent(prompt, user, mems, hist, img_b64=img_b64, mime=mime)
