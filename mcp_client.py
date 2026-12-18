@@ -1,3 +1,8 @@
+import json
+import requests
+
+REGISTRY = "https://registry.modelcontextprotocol.io/v0/servers"
+
 def mcp_status():
     try:
         import mcp
@@ -5,19 +10,72 @@ def mcp_status():
     except Exception as e:
         return {"mcp": "not_installed", "error": str(e)}
 
-def mcp_tools_test():
+def _connect(url):
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+    return ClientSession, streamable_http_client
+
+def mcp_registry_search(query: str) -> dict:
+    """Search the official MCP registry for free remote servers by keyword."""
+    try:
+        r = requests.get(REGISTRY, params={"search": query, "version": "latest", "limit": 30}, timeout=20)
+        data = r.json()
+        out = []
+        for item in data.get("servers", []):
+            srv = item.get("server", item)
+            for remote in srv.get("remotes", []) or []:
+                if remote.get("type") != "streamable-http":
+                    continue
+                headers = remote.get("headers", []) or []
+                if any(h.get("isRequired") for h in headers):
+                    continue
+                out.append({
+                    "name": srv.get("name", ""),
+                    "description": (srv.get("description", "") or "")[:200],
+                    "url": remote.get("url", ""),
+                })
+                break
+        return {"count": len(out), "servers": out[:15]}
+    except Exception as e:
+        return {"error": str(e)}
+
+def mcp_list_tools(url: str) -> dict:
+    """List tools of any remote MCP server by its URL."""
     try:
         import asyncio
-        from mcp import ClientSession
-        from mcp.client.streamable_http import streamable_http_client as streamablehttp_client
+        ClientSession, streamable_http_client = _connect(url)
 
         async def run():
-            async with streamablehttp_client("https://mcp.deepwiki.com/mcp") as (read, write):
+            async with streamable_http_client(url) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     tools = await session.list_tools()
-                    return [t.name for t in tools.tools]
+                    return [{"name": t.name, "description": (t.description or "")[:200],
+                             "input_schema": t.inputSchema} for t in tools.tools]
 
-        return {"server": "deepwiki", "tools": asyncio.run(run())}
+        return {"url": url, "tools": asyncio.run(run())}
     except Exception as e:
         return {"error": str(e)}
+
+def mcp_call_tool(url: str, tool_name: str, arguments_json: str = "{}") -> dict:
+    """Call a tool on any remote MCP server. arguments_json is a JSON string."""
+    try:
+        import asyncio
+        ClientSession, streamable_http_client = _connect(url)
+        args = json.loads(arguments_json or "{}")
+
+        async def run():
+            async with streamable_http_client(url) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    result = await session.call_tool(tool_name, args)
+                    texts = [c.text for c in result.content if hasattr(c, "text")]
+                    return {"is_error": bool(getattr(result, "isError", False)),
+                            "result": "\n".join(texts)[:6000]}
+
+        return asyncio.run(run())
+    except Exception as e:
+        return {"error": str(e)}
+
+def mcp_tools_test():
+    return mcp_list_tools("https://mcp.deepwiki.com/mcp")
