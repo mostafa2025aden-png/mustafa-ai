@@ -584,6 +584,11 @@ def adk_agent_check():
 def mcp_tools_check():
     from mcp_client import mcp_tools_test
     return jsonify(mcp_tools_test())
+@app.route("/adk-chat-check")
+def adk_chat_check():
+    from agent_adk import run_adk_chat
+    q = request.args.get("q", "قل: الوكيل شغال")
+    return jsonify(run_adk_chat(q))
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
