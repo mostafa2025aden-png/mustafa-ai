@@ -571,6 +571,11 @@ def phone_poll():
         json.dump(items, f, ensure_ascii=False)
     return jsonify({"ok": True, "goal": nxt.get("goal", "")}), 200
 
+@app.route("/adk-mcp-check")
+def adk_mcp_check():
+    from agent_adk import adk_status
+    from mcp_client import mcp_status
+    return jsonify({"adk": adk_status(), "mcp": mcp_status()})
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
