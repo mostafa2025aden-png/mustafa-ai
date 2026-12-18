@@ -460,7 +460,7 @@ def chat():
         threading.Thread(target=background_worker, args=(job_id, full_msg, u, mems, hist, b64, mime), daemon=True).start()
         return jsonify({"reply": "⏳ تم استلام أمرك يا مصطفى! جاري التنفيذ في الخلفية (حدّث الصفحة بعد 30 ثانية لرؤية النتيجة ✅)."})
     db.close()
-    rp, media = run_agent(full_msg, u, mems, hist, img_b64=b64, mime=mime)
+    rp, media = __import__("agent_adk").chat_with_fallback(full_msg, run_agent, u, mems, hist, b64, mime)
     audio_url = ""
     if "[VOICE_CALL]" in msg:
         clean_rp = re.sub(r'[*_#`~>\[\]()]+', '', rp).strip()
@@ -472,8 +472,6 @@ def chat():
     db.commit()
     db.close()
     return jsonify({"reply": rp, "audio": audio_url, "image": media.get("image"), "video": media.get("video")})
-
-
 
 
 def _tg_process_and_reply(chat_id, text):
@@ -491,7 +489,7 @@ def _tg_process_and_reply(chat_id, text):
         db.commit()
         db.close()
 
-        rp, media = run_agent(text, "مصطفى", mems, hist)
+        rp, media = __import__("agent_adk").chat_with_fallback(text, run_agent, "مصطفى", mems, hist, None, "image/jpeg")
 
         db = get_db()
         mtype = "video" if "video" in media else ("image" if "image" in media else "")
@@ -571,24 +569,32 @@ def phone_poll():
         json.dump(items, f, ensure_ascii=False)
     return jsonify({"ok": True, "goal": nxt.get("goal", "")}), 200
 
+
 @app.route("/adk-mcp-check")
 def adk_mcp_check():
     from agent_adk import adk_status
     from mcp_client import mcp_status
     return jsonify({"adk": adk_status(), "mcp": mcp_status()})
+
+
 @app.route("/adk-agent-check")
 def adk_agent_check():
     from agent_adk import adk_agent_test
     return jsonify(adk_agent_test())
+
+
 @app.route("/mcp-tools-check")
 def mcp_tools_check():
     from mcp_client import mcp_tools_test
     return jsonify(mcp_tools_test())
+
+
 @app.route("/adk-chat-check")
 def adk_chat_check():
     from agent_adk import run_adk_chat
     q = request.args.get("q", "قل: الوكيل شغال")
     return jsonify(run_adk_chat(q))
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
