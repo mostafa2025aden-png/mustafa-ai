@@ -1,3 +1,5 @@
+import os
+
 from mcp_client import mcp_registry_search, mcp_list_tools, mcp_call_tool
 
 def adk_status():
@@ -41,5 +43,39 @@ def adk_mcp_test():
             "agent": agent.name,
             "master_tools": [t.__name__ for t in agent.tools],
         }
+    except Exception as e:
+        return {"error": str(e)}
+
+def run_adk_chat(message: str) -> dict:
+    try:
+        import asyncio
+        from google.adk.runners import InMemoryRunner
+        from google.genai import types
+
+        if not os.environ.get("GOOGLE_API_KEY") and os.environ.get("GEMINI_API_KEY"):
+            os.environ["GOOGLE_API_KEY"] = os.environ["GEMINI_API_KEY"]
+
+        async def run():
+            runner = InMemoryRunner(agent=build_agent(), app_name="mustafa_ai")
+            session = await runner.session_service.create_session(
+                app_name="mustafa_ai", user_id="owner"
+            )
+            content = types.Content(
+                role="user", parts=[types.Part(text=message)]
+            )
+            reply = ""
+            async for event in runner.run_async(
+                user_id="owner", session_id=session.id, new_message=content
+            ):
+                if event.is_final_response() and event.content and event.content.parts:
+                    reply = "".join(
+                        p.text for p in event.content.parts if getattr(p, "text", None)
+                    )
+            return reply
+
+        text = asyncio.run(run())
+        if not text:
+            return {"error": "empty_reply"}
+        return {"reply": text}
     except Exception as e:
         return {"error": str(e)}
