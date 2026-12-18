@@ -21,10 +21,15 @@ def build_agent():
             "1) mcp_registry_search: search the MCP registry by English keyword. "
             "2) mcp_list_tools: open a server URL and see its tools and input_schema. "
             "3) mcp_call_tool: call a tool on a server URL with arguments_json. "
-            "When a task needs an external capability, search the registry first, "
-            "pick a free server, list its tools, then call the right tool. "
-            "Never invent results. If a server fails, try another one. "
-            "If nothing works, say so honestly."
+            "When a task needs external or live data, you MUST actually use the tools: "
+            "search the registry, list the server tools, then call the right tool. "
+            "If a server fails or returns an error, try the next server from the "
+            "search results. Try at least 3 different servers before giving up. "
+            "STRICT RULE: never give numbers, prices, weather, or facts that did not "
+            "come from a tool result in this conversation. "
+            "If all servers fail, say honestly that the servers failed and stop. "
+            "Do not fill the gap from your own knowledge. "
+            "Always mention which server the data came from."
         ),
         tools=[mcp_registry_search, mcp_list_tools, mcp_call_tool],
     )
