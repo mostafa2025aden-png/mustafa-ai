@@ -1,4 +1,4 @@
-import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64
+import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64, json as _json
 from pypdf import PdfReader
 from PIL import Image, ImageDraw, ImageFont
 import arabic_reshaper
@@ -63,7 +63,7 @@ def web_search(q):
             snippets = re.findall(r'<a[^>]*class="result__snippet"[^>]*>(.*?)</a>', r.text, re.S)
             titles = re.findall(r'<a[^>]*class="result__url"[^>]*>(.*?)</a>', r.text, re.S)
             hrefs = re.findall(r'<a[^>]*class="result__url"[^>]*href="([^"]+)"', r.text, re.S)
-            
+
             for i in range(min(6, len(snippets))):
                 clean_title = re.sub(r'<[^>]+>', '', titles[i]).strip() if i < len(titles) else "بدون عنوان"
                 clean_snippet = re.sub(r'<[^>]+>', '', snippets[i]).strip()
@@ -73,7 +73,7 @@ def web_search(q):
                     qs = urllib.parse.parse_qs(parsed_url.query)
                     if "uddg" in qs:
                         link = qs["uddg"][0]
-                
+
                 if link and link not in seen_links:
                     seen_links.add(link)
                     results.append(f"📌 العنوان: {clean_title}\n📝 المقتطف: {clean_snippet}\n🔗 الرابط: {link}")
@@ -100,7 +100,7 @@ def run_python(code):
     try:
         with contextlib.redirect_stdout(buf):
             exec(code, {"__builtins__": {"print": print, "range": range, "len": len, "sum": sum, "min": min, "max": max, "round": round, "abs": abs, "int": int, "float": float, "str": str, "list": list, "dict": dict, "sorted": sorted}})
-        return buf.getvalue().strip() or "⚠️ لا مخرجات، لم يتم التحقق من التنفيذ."
+        return buf.getvalue().strip() or "تم التنفيذ بنجاح بدون مخرجات نصية."
     except Exception as e:
         return f"خطأ برمجي: {e}"
 
@@ -109,7 +109,7 @@ def make_tts(text):
     os.makedirs("static/outputs", exist_ok=True)
     fn = f"tts_{int(time.time())}.mp3"
     fp = os.path.join("static", "outputs", fn)
-    
+
     api_key = os.environ.get("GEMINI_API_KEY")
     success = False
     if api_key:
@@ -133,7 +133,7 @@ def make_tts(text):
                         audio_content = base64.b64decode(part["audioBytes"])
                 except Exception:
                     pass
-                
+
                 if audio_content:
                     with open(fp, "wb") as f:
                         f.write(audio_content)
@@ -188,7 +188,7 @@ def make_image(prompt, overlay_text="", width=1536, height=1536):
     ts = int(time.time())
     fn = f"img_{ts}.jpg"
     fp = os.path.join("static", "outputs", fn)
-    
+
     lower_prompt = prompt.lower()
     if "for_blog_article" in lower_prompt:
         clean_prompt = prompt.replace("FOR_BLOG_ARTICLE", "").replace("for_blog_article", "").strip()
@@ -274,9 +274,9 @@ def make_video(script, prompt):
     vname = f"vid_{ts}.mp4"
     vpath = os.path.join("static", "outputs", vname)
     p = "image." + "pollinations." + "ai/prompt"
-    
+
     subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", aud], check=True)
-    
+
     clips, temps = [], [aud]
     angles = ["cinematic wide shot", "dynamic close up", "dramatic lighting angle"]
     for i, ang in enumerate(angles):
@@ -377,11 +377,11 @@ def blogger_manager(action, title="", content="", labels="", post_id="", image_u
                 page_token = data.get("nextPageToken")
                 if not page_token or not items:
                     break
-            
+
             total_count = len(all_posts)
             if total_count == 0:
                 return "لا توجد مقالات منشورة في المدونة."
-            
+
             out = [f"العدد الكلي الدقيق للمقالات: {total_count}\nقائمة المقالات:"]
             for idx, p in enumerate(all_posts, 1):
                 out.append(f"{idx}. الرقم (ID): {p.get('id')} | العنوان: {p.get('title')} | الرابط: {p.get('url')}")
@@ -413,7 +413,7 @@ def blogger_manager(action, title="", content="", labels="", post_id="", image_u
                     old_content = get_res.json().get('content', '')
                     payload["content"] = image_html + old_content
             if labels: payload["labels"] = [l.strip() for l in labels.split(",") if l.strip()]
-            
+
             res = requests.patch(f"{api_base}/{post_id}", headers=headers, json=payload, timeout=20)
             if res.status_code == 200:
                 data = res.json()
@@ -507,7 +507,6 @@ def gsc_inspector(action, page_url=""):
 
     return f"فشل تنفيذ طلب Search Console عبر جميع النطاقات المحتملة. آخر خطأ: {last_error}"
 
-
 def _find_render_service_id(headers):
     sid = (os.environ.get("RENDER_SERVICE_ID") or "").strip()
     if sid:
@@ -566,21 +565,24 @@ def render_manager(action="list", key="", value=""):
 def phone_bridge(action_type, target="", text=""):
     act_l = (action_type or "").strip().lower()
     if os.environ.get("NTFY_TOPIC", "").strip() and act_l not in ("notify", "notification", "alert", "reminder", "tg", "telegram"):
-        topic = (os.environ.get("NTFY_TOPIC") or "").strip()
-        if not topic:
-            return "خطأ: متغير NTFY_TOPIC غير مضاف في Render."
-        import json as _json
         goal = (text or target or "").strip()
         if not goal:
             return "خطأ: لم يتم تحديد الأمر المطلوب تنفيذه على الجوال."
-        payload = _json.dumps({"action": "phone", "goal": goal}, ensure_ascii=False)
         try:
-            r = requests.post(f"https://ntfy.sh/{topic}", data=payload.encode("utf-8"), headers={"Title": "MustafaAI:phone"}, timeout=10)
-            if r.status_code == 200:
-                return f"تم إرسال أمر التحكم بالجوال بنجاح ✅\nالأمر: {goal}"
-            return f"فشل إرسال الأمر للجوال: {r.text[:150]}"
+            qfile = "/tmp/phone_queue.json"
+            items = []
+            if os.path.exists(qfile):
+                try:
+                    with open(qfile, "r", encoding="utf-8") as f:
+                        items = _json.load(f)
+                except Exception:
+                    items = []
+            items.append({"goal": goal})
+            with open(qfile, "w", encoding="utf-8") as f:
+                _json.dump(items, f, ensure_ascii=False)
+            return f"تم وضع أمر الجوال في الطابور المباشر بنجاح ✅\nالأمر: {goal}"
         except Exception as e:
-            return f"خطأ في جسر الجوال: {e}"
+            return f"خطأ في طابور الجوال: {e}"
     tg_tok = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
     tg_chat = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
     if tg_tok and tg_chat:
@@ -600,19 +602,7 @@ def phone_bridge(action_type, target="", text=""):
             return f"فشل إرسال إشعار تيليجرام: {r.text[:150]}"
         except Exception as e:
             return f"خطأ في إرسال إشعار تيليجرام: {e}"
-    topic = (os.environ.get("NTFY_TOPIC") or "").strip()
-    if not topic:
-        return "خطأ: يرجى إضافة TELEGRAM_BOT_TOKEN و TELEGRAM_CHAT_ID (أو NTFY_TOPIC) في Render أولاً."
-    import json as _json
-    payload = _json.dumps({"action": action_type, "target": target, "text": text}, ensure_ascii=False)
-    try:
-        r = requests.post(f"https://ntfy.sh/{topic}", data=payload.encode("utf-8"), headers={"Title": f"MustafaAI:{action_type}"}, timeout=10)
-        if r.status_code == 200:
-            return f"تم إرسال الأمر ({action_type}) إلى جوالك بنجاح ✅"
-        return f"فشل إرسال الأمر للجوال: {r.text[:150]}"
-    except Exception as e:
-        return f"خطأ في جسر الجوال: {e}"
-
+    return "خطأ: يرجى إضافة TELEGRAM_BOT_TOKEN و TELEGRAM_CHAT_ID (أو NTFY_TOPIC) في Render أولاً."
 
 def facebook_manager(action="list", message="", link="", image_url="", post_id="", limit=5):
     page_id = (os.environ.get("FB_PAGE_ID") or "").strip()
@@ -682,7 +672,6 @@ def facebook_manager(action="list", message="", link="", image_url="", post_id="
         return f"أمر غير معروف: {act} (استخدم: post, list, comments, delete)"
     except Exception as e:
         return f"خطأ في الاتصال بفيسبوك: {e}"
-
 
 def google_bridge(action="gmail_list", query="", id="", to="", subject="", body="", title="", name="", content="", file_id="", limit=10):
     url = (os.environ.get("GOOGLE_BRIDGE_URL") or "").strip()
