@@ -103,11 +103,16 @@ def run_adk_chat(message: str) -> dict:
     return {"error": last_error}
 
 def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mime=None):
+    adk_error = ""
     if not img_b64:
         try:
             result = run_adk_chat(prompt)
             if result.get("reply"):
                 return result["reply"], {}
-        except Exception:
-            pass
-    return old_run_agent(prompt, user, mems, hist, img_b64=img_b64, mime=mime)
+            adk_error = str(result.get("error", "unknown"))
+        except Exception as e:
+            adk_error = str(e)
+    reply, media = old_run_agent(prompt, user, mems, hist, img_b64=img_b64, mime=mime)
+    if adk_error and isinstance(reply, str):
+        reply = reply + "\n\n[الوكيل فشل ورد النظام القديم. السبب: " + adk_error[:300] + "]"
+    return reply, media
