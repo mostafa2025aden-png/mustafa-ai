@@ -14,7 +14,7 @@ def build_agent():
 
     return LlmAgent(
         name="mustafa_agent",
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         instruction=(
             "You are Mustafa AI assistant. Answer in Arabic. "
             "You have 3 master tools to reach thousands of free MCP servers: "
