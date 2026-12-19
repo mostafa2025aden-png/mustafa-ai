@@ -214,8 +214,8 @@ ALL_TOOLS = [{"function_declarations": [
 def select_models_for_prompt(prompt):
     heavy_keywords = ["مقال", "انشر", "حدّث", "حدث", "blogger", "self_upgrade", "app.py", "tools.py", "pro_seo.py", "فحص المدونة"]
     if any(k in prompt.lower() for k in heavy_keywords):
-        return ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
-    return ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash"]
+        return ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+    return ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.1-flash-lite"]
 
 
 def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
