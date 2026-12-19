@@ -133,7 +133,9 @@ def mcp_registry_search(query: str) -> dict:
 
 
 def mcp_list_tools(url: str) -> dict:
-    """List tools of any remote MCP server by its URL."""
+    """List tools of a public HTTPS MCP server only."""
+    if not _is_public_https_url(url):
+        return {"error": "رفض الاتصال: يجب أن يكون خادم MCP عنوان HTTPS عاماً غير محلي."}
     try:
         sid = _mcp_init(url, timeout=20)
         data, _ = _mcp_rpc(url, "tools/list", {}, session_id=sid, req_id=2, timeout=20)
@@ -157,7 +159,9 @@ def mcp_list_tools(url: str) -> dict:
 
 
 def mcp_call_tool(url: str, tool_name: str, arguments_json: str = "{}") -> dict:
-    """Call a tool on any remote MCP server. arguments_json is a JSON string."""
+    """Call a tool on a public HTTPS MCP server only. arguments_json is JSON."""
+    if not _is_public_https_url(url):
+        return {"error": "رفض تنفيذ الأداة: يجب أن يكون خادم MCP عنوان HTTPS عاماً غير محلي."}
     try:
         args = json.loads(arguments_json or "{}")
         sid = _mcp_init(url, timeout=20)
@@ -200,29 +204,14 @@ def _tool_relevance(query: str, tool: dict) -> int:
 
 
 def _is_public_https_url(url: str) -> bool:
-    """Reject non-HTTPS, credentialed, local, and non-public MCP endpoints."""
-    import ipaddress
-    import socket
-    from urllib.parse import urlparse
+    """Accept only public HTTPS destinations; share the hardened URL validator."""
+    from urllib.parse import urlsplit
+    from url_safety import is_safe_public_url
 
     try:
-        parsed = urlparse(str(url or ""))
-        host = (parsed.hostname or "").lower()
-        if parsed.scheme != "https" or not host or parsed.username or parsed.password:
-            return False
-        if host in {"localhost", "localhost.localdomain"} or host.endswith((".localhost", ".local", ".internal")):
-            return False
-        try:
-            literal = ipaddress.ip_address(host)
-            return literal.is_global
-        except ValueError:
-            pass
-        records = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
-        addresses = {ipaddress.ip_address(row[4][0].split("%", 1)[0]) for row in records}
-        return bool(addresses) and all(address.is_global for address in addresses)
-    except (OSError, ValueError, TypeError):
+        return urlsplit(str(url or "")).scheme.lower() == "https" and is_safe_public_url(url)
+    except (TypeError, ValueError):
         return False
-
 
 def mcp_discover_tools(query: str, limit: int = 12) -> dict:
     """Discover and rank relevant tools across public MCP registry servers.
