@@ -17,21 +17,19 @@ def read_pdf(file_stream):
         return f"خطأ في قراءة PDF: {e}"
 
 def read_url(u):
+    from url_safety import safe_public_get
+
     try:
-        r = requests.get(u, headers=H, timeout=7, allow_redirects=True)
+        r = safe_public_get(u, headers=H, timeout=7, max_redirects=4)
+        if r.status_code != 200:
+            return f"تعذر فتح الرابط: HTTP {r.status_code}"
         t = re.sub(r"<(script|style).*?>.*?</\1>", "", r.text, flags=re.S)
         clean = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", t)).strip()
-        if r.status_code == 200 and len(clean) >= 400 and "news.google.com" not in u:
-            return clean[:5000]
-    except Exception:
-        pass
-    try:
-        jr = requests.get(f"https://r.jina.ai/{u}", headers=H, timeout=10)
-        if jr.status_code == 200 and jr.text.strip():
-            return jr.text.strip()[:5000]
+        return clean[:5000] if len(clean) >= 400 else "تعذر استخراج محتوى نصي كافٍ من الرابط."
+    except ValueError as e:
+        return f"رفض فتح الرابط لأسباب أمنية: {e}"
     except Exception as e:
-        return f"تعذر فتح الرابط: {e}"
-    return "تعذر فتح الرابط."
+        return f"تعذر فتح الرابط: {type(e).__name__}"
 
 def web_search(q):
     results = []
