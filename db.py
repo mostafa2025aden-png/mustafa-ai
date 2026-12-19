@@ -103,10 +103,11 @@ class PersistentDB:
         self._pending_mems = []
 
     def execute(self, sql, params=()):
-        low = (sql or "").strip().lower()
+        low = " ".join((sql or "").strip().lower().split())
+        cursor = self._conn.execute(sql, params)
         if "insert into mems" in low and isinstance(params, (tuple, list)) and len(params) >= 2:
             self._pending_mems.append((params[0], params[1]))
-        return self._conn.execute(sql, params)
+        return cursor
 
     def executemany(self, sql, seq_of_params):
         low = " ".join((sql or "").strip().lower().split())
