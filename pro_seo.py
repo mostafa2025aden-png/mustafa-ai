@@ -58,6 +58,9 @@ def _call_gemini_article(prompt):
             last_err = res.text[:250]
         except Exception as e:
             last_err = str(e)
+    if "429" in last_err or "RESOURCE_EXHAUSTED" in last_err:
+        from provider_errors import gemini_failure_message
+        raise RuntimeError(gemini_failure_message([last_err]))
     raise RuntimeError(f"فشل توليد المقال من Gemini: {last_err}")
 
 
