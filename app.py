@@ -465,7 +465,6 @@ def background_worker(job_id, full_msg, u, mems, hist, b64, mime):
             except Exception:
                 traceback.print_exc()
 
-
 def background_autopost_task(mode_gold=False):
     try:
         if mode_gold:
@@ -623,7 +622,6 @@ def task_status(job_id):
         "image": murl if mtype == "image" else "",
         "video": murl if mtype == "video" else "",
     })
-
 
 @app.route("/chat", methods=["POST"])
 def chat():
