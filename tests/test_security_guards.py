@@ -46,6 +46,20 @@ class SecurityGuardRegressionTests(unittest.TestCase):
         self.assertIn('"head": f"mostafa2025aden-png:{branch}"', self.app)
         self.assertIn('f"{repo_url}/pulls"', self.app)
 
+    def test_background_tasks_persist_failure_and_expose_status(self):
+        self.assertIn('def background_worker(job_id, full_msg, u, mems, hist, b64, mime):', self.app)
+        worker = self.app.split('def background_worker(', 1)[1].split('def background_autopost_task', 1)[0]
+        self.assertIn('except Exception as exc:', worker)
+        self.assertIn('❌ فشل تنفيذ المهمة:', worker)
+        self.assertIn('@app.route("/task_status/<int:job_id>"', self.app)
+        self.assertIn('"status": status', self.app)
+
+    def test_ui_polls_background_tasks_without_forced_reload(self):
+        ui = (ROOT / "ui.py").read_text(encoding="utf-8")
+        self.assertIn('function pollBackgroundTask(jobId, bubble, attempts=0)', ui)
+        self.assertIn("fetch('/task_status/'+encodeURIComponent(jobId)", ui)
+        self.assertNotIn("setTimeout(()=>location.reload(),35000)", ui)
+
     def test_session_cookie_flags_are_hardened(self):
         self.assertIn("SESSION_COOKIE_HTTPONLY=True", self.app)
         self.assertIn('SESSION_COOKIE_SAMESITE="Lax"', self.app)
