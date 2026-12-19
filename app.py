@@ -153,7 +153,7 @@ def sanitize_and_enrich_article(title, html_content, image_url="", strict_len=Tr
     # 3. Check word count (excluding HTML tags)
     plain_text = re.sub(r'<[^>]+>', ' ', cleaned)
     word_count = len([w for w in plain_text.split() if w.strip()])
-    if strict_len and word_count < 700:
+    if strict_len and word_count < 1200:
         return cleaned, f"تم إيقاف النشر مؤقتاً: طول المقال ({word_count} كلمة) أقل من المطلوب (1200+ كلمة). وسّع الشرح والأمثلة والتفاصيل ثم أعد استدعاء الأداة."
 
     # 4. Inject JSON-LD Schema (BlogPosting) if not already present
