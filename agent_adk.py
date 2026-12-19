@@ -68,7 +68,7 @@ def generate_image(prompt: str, overlay_text: str = "") -> str:
 
 
 def generate_video(script: str, prompt: str) -> str:
-    """Create a narrated Arabic MP4 video from an Arabic script and English visual prompt."""
+    """Generate a real AI video only when the paid Cloudflare provider is explicitly enabled; otherwise create a still-image narrated slideshow and disclose that limitation."""
     try:
         from tools import make_video
         url = make_video(script, prompt)
@@ -241,7 +241,7 @@ def build_agent(model=None, mems="", hist=""):
         "You have ALL tools combined:\n"
         "- External MCP tools: mcp_discover_tools (searches and ranks tools on demand), mcp_registry_search, mcp_list_tools, mcp_call_tool.\n"
         "- Live web tools: search_web, open_url.\n"
-        "- Media tools: generate_image (do NOT print image URL or markdown ![...] in reply), generate_video.\n"
+        "- Media tools: generate_image (do NOT print image URL or markdown ![...] in reply), generate_video. Real AI video requires ENABLE_CLOUDFLARE_VIDEO=true plus Cloudflare credentials and incurs provider charges; otherwise generate_video creates a still-image slideshow, which you must describe honestly.\n"
         "- Blog & SEO: manage_blogger (post/list/get/update), inspect_seo (inspect/sitemap/analytics).\n"
         "- Social & Google: manage_facebook (post/list/comments/delete), manage_google_workspace (Gmail & Drive).\n"
         "- Phone & Server: control_phone, manage_render.\n"
