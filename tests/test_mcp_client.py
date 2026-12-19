@@ -74,6 +74,18 @@ class MCPResponseParsingTests(unittest.TestCase):
         with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("127.0.0.1", 443))]):
             self.assertFalse(mcp_client._is_public_https_url("https://private.example/mcp"))
 
+    def test_direct_list_rejects_local_mcp_endpoint(self):
+        with patch.object(mcp_client, "_mcp_init") as init:
+            result = mcp_client.mcp_list_tools("http://127.0.0.1:8080/mcp")
+        self.assertIn("error", result)
+        init.assert_not_called()
+
+    def test_direct_call_rejects_private_mcp_endpoint(self):
+        with patch.object(mcp_client, "_mcp_init") as init:
+            result = mcp_client.mcp_call_tool("https://10.0.0.5/mcp", "dangerous", "{}")
+        self.assertIn("error", result)
+        init.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
