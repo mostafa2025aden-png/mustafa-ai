@@ -50,7 +50,7 @@ class MCPResponseParsingTests(unittest.TestCase):
     def test_discovery_only_lists_metadata_and_marks_external_tools_untrusted(self):
         servers = {"servers": [{"name": "Docs", "description": "Documentation", "url": "https://docs.example/mcp"}]}
         listed = {"tools": [{"name": "search_docs", "description": "Search documentation", "input_schema": {"type": "object"}}]}
-        with patch.object(mcp_client, "mcp_registry_search", return_value=servers), patch.object(mcp_client, "mcp_list_tools", return_value=listed), patch.object(mcp_client, "mcp_call_tool") as call:
+        with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 443))]), patch.object(mcp_client, "mcp_registry_search", return_value=servers), patch.object(mcp_client, "mcp_list_tools", return_value=listed), patch.object(mcp_client, "mcp_call_tool") as call:
             result = mcp_client.mcp_discover_tools("search docs")
         self.assertEqual(result["count"], 1)
         self.assertEqual(result["tools"][0]["execution"], "not_invoked")
@@ -66,9 +66,13 @@ class MCPResponseParsingTests(unittest.TestCase):
             {"name": "Local", "url": "http://localhost:8080/mcp"},
             {"name": "Remote", "url": "https://remote.example/mcp"},
         ]}
-        with patch.object(mcp_client, "mcp_registry_search", return_value=servers), patch.object(mcp_client, "mcp_list_tools", return_value={"tools": []}) as listed:
+        with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 443))]), patch.object(mcp_client, "mcp_registry_search", return_value=servers), patch.object(mcp_client, "mcp_list_tools", return_value={"tools": []}) as listed:
             mcp_client.mcp_discover_tools("search")
         listed.assert_called_once_with("https://remote.example/mcp")
+
+    def test_discovery_rejects_private_resolved_addresses(self):
+        with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("127.0.0.1", 443))]):
+            self.assertFalse(mcp_client._is_public_https_url("https://private.example/mcp"))
 
 
 if __name__ == "__main__":
