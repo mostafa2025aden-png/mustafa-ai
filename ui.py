@@ -179,6 +179,36 @@ function appendBubble(sender,text,imgUrl,vidUrl){
   if(sender==='ai'){const b=document.createElement('button');b.className='tts-btn';b.textContent='🔊 استماع';b.onclick=()=>speakText(b);div.appendChild(b);}
   chatBox.appendChild(div);chatBox.scrollTop=chatBox.scrollHeight;return c;
 }
+async function pollBackgroundTask(jobId, bubble, attempts=0){
+  if(attempts>=180){
+    bubble.textContent='⚠️ ما زالت المهمة قيد التنفيذ. لم ألغها؛ تحقق من المحادثة لاحقاً.';
+    return;
+  }
+  try{
+    const res=await fetch('/task_status/'+encodeURIComponent(jobId),{cache:'no-store'});
+    const data=await res.json();
+    if(!res.ok||data.status==='error'){
+      bubble.textContent=data.reply||'تعذر جلب حالة المهمة.';
+      return;
+    }
+    if(data.status==='pending'){
+      bubble.textContent='⏳ جاري التنفيذ...';
+      setTimeout(()=>pollBackgroundTask(jobId,bubble,attempts+1),2000);
+      return;
+    }
+    bubble.innerHTML=formatMD(data.reply||(data.status==='success'?'تم التنفيذ.':'فشل التنفيذ.'));
+    if(data.status==='failed')bubble.style.color='#f87171';
+    if(data.image&&!bubble.parentElement.querySelector('[data-task-media="'+jobId+'"]')){
+      const i=document.createElement('img');i.src=data.image;i.dataset.taskMedia=jobId;bubble.parentElement.appendChild(i);
+    }
+    if(data.video&&!bubble.parentElement.querySelector('[data-task-media="'+jobId+'"]')){
+      const v=document.createElement('video');v.src=data.video;v.controls=true;v.dataset.taskMedia=jobId;bubble.parentElement.appendChild(v);
+    }
+    chatBox.scrollTop=chatBox.scrollHeight;
+  }catch(err){
+    setTimeout(()=>pollBackgroundTask(jobId,bubble,attempts+1),3000);
+  }
+}
 async function sendMsg(e){
   if(e)e.preventDefault();
   const inp=document.getElementById('msgInput'),txt=inp.value.trim();
@@ -192,9 +222,9 @@ async function sendMsg(e){
   try{
     const res=await fetch('/chat',{method:'POST',body:fd});const data=await res.json();
     aiB.innerHTML=formatMD(data.reply||'تم التنفيذ.');
+    if(data.job_id){pollBackgroundTask(data.job_id,aiB);return data.reply||'تم استلام المهمة.';}
     if(data.image){const i=document.createElement('img');i.src=data.image;aiB.parentElement.appendChild(i);}
     if(data.video){const v=document.createElement('video');v.src=data.video;v.controls=true;aiB.parentElement.appendChild(v);}
-    if((data.reply||'').includes('جاري التنفيذ في الخلفية'))setTimeout(()=>location.reload(),35000);
     return data.reply||'تم التنفيذ.';
   }catch(err){aiB.textContent='⚠️ تعذر الاتصال بالسيرفر، أعد المحاولة.';return null;}
   chatBox.scrollTop=chatBox.scrollHeight;
