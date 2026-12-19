@@ -39,6 +39,13 @@ class SecurityGuardRegressionTests(unittest.TestCase):
             body = self.app.split(marker, 1)[1].split("\n\n@app.route", 1)[0]
             self.assertIn('if not session.get("is_owner"):', body)
 
+    def test_ai_self_edit_is_forced_to_a_feature_branch_and_pr(self):
+        self.assertIn('or "mustafa-ai/self-upgrade"', self.app)
+        self.assertIn('branch.lower() in {"main", "master"}', self.app)
+        self.assertIn('"branch": branch', self.app)
+        self.assertIn('"head": f"mostafa2025aden-png:{branch}"', self.app)
+        self.assertIn('f"{repo_url}/pulls"', self.app)
+
     def test_session_cookie_flags_are_hardened(self):
         self.assertIn("SESSION_COOKIE_HTTPONLY=True", self.app)
         self.assertIn('SESSION_COOKIE_SAMESITE="Lax"', self.app)
