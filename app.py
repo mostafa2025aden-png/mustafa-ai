@@ -22,7 +22,6 @@ _LOGIN_LOCK = threading.Lock()
 _LOGIN_WINDOW_SECONDS = 900
 _LOGIN_MAX_ATTEMPTS = 5
 
-
 @app.after_request
 def add_security_headers(response):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -31,7 +30,6 @@ def add_security_headers(response):
     response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
     response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return response
-
 
 LOCK_HTML = """<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mustafa AI - دخول المالك</title><style>body{margin:0;background:#090d16;color:#f1f5f9;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100dvh}.box{background:#0e1626;border:1px solid #1e293b;padding:24px;border-radius:16px;width:90%;max-width:360px;text-align:center}input{width:100%;padding:12px;margin:14px 0;border-radius:10px;border:1px solid #334155;background:#090d16;color:#fff;font-size:15px;box-sizing:border-box}button{width:100%;padding:12px;border:none;border-radius:10px;background:#0284c7;color:#fff;font-weight:bold;font-size:15px;cursor:pointer}#err{color:#f87171;font-size:13px;margin-top:10px}</style></head><body><div class="box"><h2>🔐 Mustafa AI</h2><p style="color:#94a3b8;font-size:13px">أدخل كلمة مرور المالك للدخول</p><input id="p" type="password" placeholder="كلمة المرور"><button onclick="go()">دخول</button><div id="err"></div></div><script>async function go(){const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:document.getElementById('p').value})});if(r.ok)location.reload();else document.getElementById('err').innerText='كلمة المرور غير صحيحة';}</script></body></html>"""
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
