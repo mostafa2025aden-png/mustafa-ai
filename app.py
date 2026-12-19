@@ -1,6 +1,7 @@
 import os, re, json, base64, random, string, threading, requests, datetime, traceback, secrets, time
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
+from gemini_keys import get_gemini_api_keys
 from task_store import create_task, get_task, update_task
 from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector, render_manager, phone_bridge, facebook_manager, google_bridge
 
@@ -338,7 +339,7 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
         }
         res = None
         errs = []
-        keys_to_try = [k for k in [GEMINI_KEY, (os.environ.get("GEMINI_API_KEY_2") or "").strip()] if k]
+        keys_to_try = get_gemini_api_keys()
         for api_k in keys_to_try:
             for model_name in models_to_try:
                 try:
