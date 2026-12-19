@@ -455,7 +455,7 @@ def make_video(script, prompt):
     # Honest compatibility fallback: this is a still-image slideshow, not AI-generated motion.
     os.makedirs("static/outputs", exist_ok=True)
     ts = int(time.time())
-    clean = re.sub(r"\\s+", " ", re.sub(r"[^\\u0600-\\u06FF0-9\\s،؟.]", " ", script)).strip()
+    clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", script)).strip()
     aud = os.path.join("static", "outputs", f"tmp_a_{ts}.mp3")
     vname = f"vid_{ts}.mp4"
     vpath = os.path.join("static", "outputs", vname)
@@ -478,7 +478,7 @@ def make_video(script, prompt):
     lf = os.path.join("static", "outputs", f"tmp_l_{ts}.txt")
     temps.append(lf)
     with open(lf, "w", encoding="utf-8") as list_file:
-        list_file.writelines([f"file '{os.path.abspath(c)}'\\n" for c in clips])
+        list_file.writelines([f"file '{os.path.abspath(c)}'\n" for c in clips])
     subprocess.run([FFMPEG, "-y", "-f", "concat", "-safe", "0", "-i", lf, "-i", aud, "-c:v", "copy", "-c:a", "aac", "-shortest", vpath], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for path in temps:
         if os.path.exists(path):
