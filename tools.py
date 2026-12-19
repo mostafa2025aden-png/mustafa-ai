@@ -63,7 +63,7 @@ def web_search(q):
             snippets = re.findall(r'<a[^>]*class="result__snippet"[^>]*>(.*?)</a>', r.text, re.S)
             titles = re.findall(r'<a[^>]*class="result__url"[^>]*>(.*?)</a>', r.text, re.S)
             hrefs = re.findall(r'<a[^>]*class="result__url"[^>]*href="([^"]+)"', r.text, re.S)
-
+            
             for i in range(min(6, len(snippets))):
                 clean_title = re.sub(r'<[^>]+>', '', titles[i]).strip() if i < len(titles) else "بدون عنوان"
                 clean_snippet = re.sub(r'<[^>]+>', '', snippets[i]).strip()
@@ -73,7 +73,7 @@ def web_search(q):
                     qs = urllib.parse.parse_qs(parsed_url.query)
                     if "uddg" in qs:
                         link = qs["uddg"][0]
-
+                
                 if link and link not in seen_links:
                     seen_links.add(link)
                     results.append(f"📌 العنوان: {clean_title}\n📝 المقتطف: {clean_snippet}\n🔗 الرابط: {link}")
@@ -109,7 +109,7 @@ def make_tts(text):
     os.makedirs("static/outputs", exist_ok=True)
     fn = f"tts_{int(time.time())}.mp3"
     fp = os.path.join("static", "outputs", fn)
-
+    
     api_key = os.environ.get("GEMINI_API_KEY")
     success = False
     if api_key:
@@ -133,7 +133,7 @@ def make_tts(text):
                         audio_content = base64.b64decode(part["audioBytes"])
                 except Exception:
                     pass
-
+                
                 if audio_content:
                     with open(fp, "wb") as f:
                         f.write(audio_content)
@@ -183,18 +183,158 @@ def _upload_image_to_github(img_bytes, filename):
         pass
     return ""
 
-def make_image(prompt, overlay_text="", width=1536, height=1536):
+def _get_arabic_font(size=46):
+    candidates = [
+        "static/fonts/Cairo-Bold.ttf",
+        "static/fonts/Tajawal-Bold.ttf",
+        "/tmp/Tajawal-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoKufiArabic-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ]
+    for path in candidates:
+        if os.path.exists(path) and os.path.getsize(path) > 10000:
+            try:
+                return ImageFont.truetype(path, size)
+            except Exception:
+                continue
+    try:
+        font_url = "https://raw.githubusercontent.com/google/fonts/main/ofl/tajawal/Tajawal-Bold.ttf"
+        r = requests.get(font_url, timeout=15)
+        if r.status_code == 200 and len(r.content) > 20000:
+            with open("/tmp/Tajawal-Bold.ttf", "wb") as f:
+                f.write(r.content)
+            return ImageFont.truetype("/tmp/Tajawal-Bold.ttf", size)
+    except Exception:
+        pass
+    return ImageFont.load_default()
+
+
+def _ar_text(text):
+    try:
+        return get_display(arabic_reshaper.reshape(str(text)))
+    except Exception:
+        return str(text)
+
+
+def _wrap_ar_lines(draw, text, font, max_width, max_lines=4):
+    words = [w for w in str(text).strip().split() if w]
+    if not words:
+        return []
+    lines = []
+    cur = words[0]
+    for w in words[1:]:
+        test = f"{cur} {w}"
+        bbox = draw.textbbox((0, 0), _ar_text(test), font=font)
+        if (bbox[2] - bbox[0]) <= max_width:
+            cur = test
+        else:
+            lines.append(cur)
+            cur = w
+            if len(lines) >= max_lines - 1:
+                break
+    remaining = " ".join(words[len(" ".join(lines).split()) + 1:]) if lines else ""
+    if remaining and len(lines) >= max_lines - 1:
+        cur = f"{cur} {remaining}"
+    if cur:
+        lines.append(cur)
+    return lines[:max_lines]
+
+
+def _apply_arabic_card(img_bytes, overlay_text, target_w=1200, target_h=675):
+    try:
+        base = Image.open(io.BytesIO(img_bytes)).convert("RGBA")
+        bw, bh = base.size
+        target_ratio = target_w / target_h
+        cur_ratio = bw / bh
+        if cur_ratio > target_ratio:
+            new_w = int(bh * target_ratio)
+            left = (bw - new_w) // 2
+            base = base.crop((left, 0, left + new_w, bh))
+        else:
+            new_h = int(bw / target_ratio)
+            top = (bh - new_h) // 2
+            base = base.crop((0, top, bw, top + new_h))
+        base = base.resize((target_w, target_h), Image.LANCZOS)
+
+        overlay = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
+        odraw = ImageDraw.Draw(overlay)
+        fade_start = int(target_w * 0.25)
+        for x in range(fade_start, target_w):
+            t = (x - fade_start) / max(1, (target_w - fade_start))
+            alpha = int(min(238, (t ** 1.35) * 245))
+            odraw.line([(x, 0), (x, target_h)], fill=(6, 20, 44, alpha))
+        for y in range(60):
+            a = int((1 - y / 60) * 90)
+            odraw.line([(0, y), (target_w, y)], fill=(4, 12, 28, a))
+            odraw.line([(0, target_h - 1 - y), (target_w, target_h - 1 - y)], fill=(4, 12, 28, a))
+
+        composed = Image.alpha_composite(base, overlay)
+        draw = ImageDraw.Draw(composed)
+
+        draw.rounded_rectangle([18, 18, target_w - 18, target_h - 18], radius=24, outline=(56, 189, 248, 110), width=2)
+        draw.rounded_rectangle([target_w - 34, 86, target_w - 26, target_h - 86], radius=4, fill=(34, 211, 238, 230))
+
+        right_x = target_w - 64
+        max_text_w = int(target_w * 0.56)
+
+        badge_font = _get_arabic_font(24)
+        badge_txt = _ar_text("مدونة مصطفى  •  2026")
+        bb = draw.textbbox((0, 0), badge_txt, font=badge_font)
+        b_w = (bb[2] - bb[0]) + 40
+        b_h = (bb[3] - bb[1]) + 20
+        bx2, by1 = right_x, 86
+        bx1, by2 = bx2 - b_w, by1 + b_h
+        draw.rounded_rectangle([bx1, by1, bx2, by2], radius=20, fill=(14, 116, 144, 215), outline=(56, 189, 248, 200), width=2)
+        draw.text((bx1 + 20, by1 + 7), badge_txt, font=badge_font, fill=(240, 249, 255, 255))
+
+        clean_title = re.sub(r"\s+", " ", (overlay_text or "")).strip()[:95]
+        font_size = 54 if len(clean_title) <= 32 else (46 if len(clean_title) <= 55 else 40)
+        title_font = _get_arabic_font(font_size)
+        lines = _wrap_ar_lines(draw, clean_title, title_font, max_text_w, max_lines=4)
+        line_h = int(font_size * 1.45)
+        y = max(by2 + 44, int(target_h * 0.50 - (len(lines) * line_h) / 2))
+
+        for idx, line in enumerate(lines):
+            shaped = _ar_text(line)
+            lb = draw.textbbox((0, 0), shaped, font=title_font)
+            lw = lb[2] - lb[0]
+            lx = right_x - lw
+            color = (56, 224, 195, 255) if (idx == 1 and len(lines) >= 2) else (255, 255, 255, 255)
+            draw.text((lx + 2, y + 3), shaped, font=title_font, fill=(0, 0, 0, 170))
+            draw.text((lx, y), shaped, font=title_font, fill=color)
+            y += line_h
+
+        foot_y = target_h - 110
+        draw.line([(target_w - 64 - max_text_w, foot_y), (right_x, foot_y)], fill=(56, 189, 248, 120), width=2)
+        foot_font = _get_arabic_font(22)
+        foot_txt = _ar_text("شروحات تقنية  |  أمن وحماية  |  تحديثات مستمرة")
+        fb = draw.textbbox((0, 0), foot_txt, font=foot_font)
+        draw.text((right_x - (fb[2] - fb[0]), foot_y + 16), foot_txt, font=foot_font, fill=(203, 213, 225, 235))
+
+        out = io.BytesIO()
+        composed.convert("RGB").save(out, format="JPEG", quality=92, optimize=True)
+        return out.getvalue()
+    except Exception:
+        return img_bytes
+
+
+def make_image(prompt, overlay_text="", width=1200, height=675):
     os.makedirs("static/outputs", exist_ok=True)
     ts = int(time.time())
     fn = f"img_{ts}.jpg"
     fp = os.path.join("static", "outputs", fn)
 
-    lower_prompt = prompt.lower()
-    if "for_blog_article" in lower_prompt:
-        clean_prompt = prompt.replace("FOR_BLOG_ARTICLE", "").replace("for_blog_article", "").strip()
-        enhanced_prompt = f"{clean_prompt}, highly detailed, professional photography, cinematic composition, ultra sharp focus, 8k resolution, photorealistic masterwork, dramatic lighting, clean professional commercial photography, no people"
+    lower_prompt = (prompt or "").lower()
+    is_blog = "for_blog_article" in lower_prompt or bool((overlay_text or "").strip())
+    clean_prompt = (prompt or "").replace("FOR_BLOG_ARTICLE", "").replace("for_blog_article", "").strip()
+    if is_blog:
+        enhanced_prompt = (
+            f"{clean_prompt}, dark navy blue futuristic tech background, glowing cyan and blue elements on the left side, "
+            "clean dark minimal negative space on the right side for text overlay, modern digital illustration, ultra sharp, no text, no letters, no watermark, no people"
+        )
     else:
-        enhanced_prompt = f"{prompt}, highly detailed, professional photography, cinematic composition, ultra sharp focus, 8k resolution, photorealistic masterwork, dramatic lighting, clean professional commercial photography"
+        enhanced_prompt = f"{clean_prompt}, highly detailed, professional photography, cinematic composition, ultra sharp focus, 8k resolution, photorealistic masterwork, dramatic lighting, no text, no watermark"
 
     img_bytes = None
 
@@ -259,12 +399,15 @@ def make_image(prompt, overlay_text="", width=1536, height=1536):
                 continue
 
     if img_bytes:
+        if (overlay_text or "").strip():
+            img_bytes = _apply_arabic_card(img_bytes, overlay_text, target_w=width, target_h=height)
         with open(fp, "wb") as f:
             f.write(img_bytes)
         cdn_url = _upload_image_to_github(img_bytes, fn)
         return cdn_url if cdn_url else f"/static/outputs/{fn}"
 
     return f"https://image.pollinations.ai/prompt/{urllib.parse.quote(enhanced_prompt[:300])}?width={width}&height={height}&model=flux&nologo=true"
+
 
 def make_video(script, prompt):
     os.makedirs("static/outputs", exist_ok=True)
@@ -274,9 +417,9 @@ def make_video(script, prompt):
     vname = f"vid_{ts}.mp4"
     vpath = os.path.join("static", "outputs", vname)
     p = "image." + "pollinations." + "ai/prompt"
-
+    
     subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", aud], check=True)
-
+    
     clips, temps = [], [aud]
     angles = ["cinematic wide shot", "dynamic close up", "dramatic lighting angle"]
     for i, ang in enumerate(angles):
@@ -377,11 +520,11 @@ def blogger_manager(action, title="", content="", labels="", post_id="", image_u
                 page_token = data.get("nextPageToken")
                 if not page_token or not items:
                     break
-
+            
             total_count = len(all_posts)
             if total_count == 0:
                 return "لا توجد مقالات منشورة في المدونة."
-
+            
             out = [f"العدد الكلي الدقيق للمقالات: {total_count}\nقائمة المقالات:"]
             for idx, p in enumerate(all_posts, 1):
                 out.append(f"{idx}. الرقم (ID): {p.get('id')} | العنوان: {p.get('title')} | الرابط: {p.get('url')}")
@@ -413,7 +556,7 @@ def blogger_manager(action, title="", content="", labels="", post_id="", image_u
                     old_content = get_res.json().get('content', '')
                     payload["content"] = image_html + old_content
             if labels: payload["labels"] = [l.strip() for l in labels.split(",") if l.strip()]
-
+            
             res = requests.patch(f"{api_base}/{post_id}", headers=headers, json=payload, timeout=20)
             if res.status_code == 200:
                 data = res.json()
@@ -506,6 +649,7 @@ def gsc_inspector(action, page_url=""):
             last_error = str(e)
 
     return f"فشل تنفيذ طلب Search Console عبر جميع النطاقات المحتملة. آخر خطأ: {last_error}"
+
 
 def _find_render_service_id(headers):
     sid = (os.environ.get("RENDER_SERVICE_ID") or "").strip()
@@ -604,6 +748,8 @@ def phone_bridge(action_type, target="", text=""):
             return f"خطأ في إرسال إشعار تيليجرام: {e}"
     return "خطأ: يرجى إضافة TELEGRAM_BOT_TOKEN و TELEGRAM_CHAT_ID (أو NTFY_TOPIC) في Render أولاً."
 
+
+
 def facebook_manager(action="list", message="", link="", image_url="", post_id="", limit=5):
     page_id = (os.environ.get("FB_PAGE_ID") or "").strip()
     tok = (os.environ.get("FB_PAGE_TOKEN") or "").strip()
@@ -672,6 +818,7 @@ def facebook_manager(action="list", message="", link="", image_url="", post_id="
         return f"أمر غير معروف: {act} (استخدم: post, list, comments, delete)"
     except Exception as e:
         return f"خطأ في الاتصال بفيسبوك: {e}"
+
 
 def google_bridge(action="gmail_list", query="", id="", to="", subject="", body="", title="", name="", content="", file_id="", limit=10):
     url = (os.environ.get("GOOGLE_BRIDGE_URL") or "").strip()
