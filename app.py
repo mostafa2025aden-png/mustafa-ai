@@ -154,7 +154,7 @@ def sanitize_and_enrich_article(title, html_content, image_url="", strict_len=Tr
     plain_text = re.sub(r'<[^>]+>', ' ', cleaned)
     word_count = len([w for w in plain_text.split() if w.strip()])
     if strict_len and word_count < 1200:
-        return cleaned, f"تم إيقاف النشر مؤقتاً: طول المقال ({word_count} كلمة) أقل من المطلوب (1200+ كلمة). وسّع الشرح والأمثلة والتفاصيل ثم أعد استدعاء الأداة."
+        return cleaned, f"تم إيقاف النشر مؤقتاً: طول المقال ({word_count} كلمة) أقل من المطلوب (1200 كلمة). وسّع الشرح والأمثلة والتفاصيل ثم أعد استدعاء الأداة."
 
     # 4. Inject JSON-LD Schema (BlogPosting) if not already present
     if "application/ld+json" not in cleaned:
@@ -306,7 +306,7 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
                 b_post_id = args.get("post_id", "")
                 b_img = args.get("image_url", "") or (media.get("image") if str(media.get("image", "")).startswith("http") else "")
                 if act in ("post", "update") and b_content:
-                    b_content, err_msg = sanitize_and_enrich_article(b_title, b_content, b_img, strict_len=(act == "post"))
+                    b_content, err_msg = sanitize_and_enrich_article(b_title, b_content, b_img, strict_len=(act in ("post", "update")))
                     if err_msg:
                         out = err_msg
                     else:
