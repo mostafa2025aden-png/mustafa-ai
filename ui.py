@@ -185,7 +185,7 @@ async function pollBackgroundTask(jobId, bubble, attempts=0){
     return;
   }
   try{
-    const res=await fetch('/task_status/'+encodeURIComponent(jobId),{cache:'no-store'});
+    const res=await fetch('/task_status/'+encodeURIComponent(jobId)+'?room='+encodeURIComponent(document.getElementById('roomId').value),{cache:'no-store'});
     const data=await res.json();
     if(!res.ok||data.status==='error'){
       bubble.textContent=data.reply||'تعذر جلب حالة المهمة.';
