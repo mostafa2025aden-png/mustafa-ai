@@ -859,9 +859,11 @@ def facebook_manager(action="list", message="", link="", image_url="", post_id="
 
 def google_bridge(action="gmail_list", query="", id="", to="", subject="", body="", title="", name="", content="", file_id="", limit=10):
     url = (os.environ.get("GOOGLE_BRIDGE_URL") or "").strip()
-    secret = (os.environ.get("GOOGLE_BRIDGE_SECRET") or "mustafa_bridge_2026_x9k").strip()
+    secret = (os.environ.get("GOOGLE_BRIDGE_SECRET") or "").strip()
     if not url:
         return "خطأ: متغير GOOGLE_BRIDGE_URL غير مضاف في Render."
+    if not secret:
+        return "خطأ: متغير GOOGLE_BRIDGE_SECRET غير مضاف في Render."
     act = (action or "gmail_list").strip()
     payload = {
         "secret": secret,
