@@ -6,10 +6,9 @@ import threading
 from mcp_client import mcp_registry_search, mcp_list_tools, mcp_call_tool
 
 MODELS = [
+    # Supported stable models with Flash-Lite fallback when Flash quota is exhausted.
     "gemini-3.8-flash",
-    "gemini-2.5-flash",
     "gemini-3.5-flash-lite",
-    "gemini-2.5-flash-lite",
     "gemini-3.1-flash-lite",
 ]
 
@@ -121,7 +120,7 @@ def manage_blogger(action: str, title: str = "", content: str = "", labels: str 
         img = image_url or (_get_media().get("image") if str(_get_media().get("image", "")).startswith("http") else "")
         if action in ("post", "update") and content:
             from app import sanitize_and_enrich_article
-            content, err = sanitize_and_enrich_article(title, content, img, strict_len=(action == "post"))
+            content, err = sanitize_and_enrich_article(title, content, img, strict_len=(action in ("post", "update")))
             if err:
                 return err
         return str(blogger_manager(action, title, content, labels, post_id, image_url=img))

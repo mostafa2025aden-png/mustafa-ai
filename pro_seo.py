@@ -110,8 +110,8 @@ def pro_publish_article(topic="", labels="تقنية, شروحات, اليمن",
     html_content = re.sub(r'https?://(?:www\.)?whatsapp\.com/?["\'\s>]?', "", html_content)
 
     word_count = len(re.sub(r"<[^>]+>", " ", html_content).split())
-    if word_count < 700:
-        return f"تم إيقاف النشر: عدد كلمات المقال ({word_count}) أقل من الحد الأدنى المطلوب (700 كلمة)."
+    if word_count < 1200:
+        return f"تم إيقاف النشر: عدد كلمات المقال ({word_count}) أقل من الحد الأدنى المطلوب (1200 كلمة)."
 
     image_url = ""
     if auto_image:

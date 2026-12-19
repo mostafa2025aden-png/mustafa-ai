@@ -29,12 +29,15 @@ def _parse_mcp_response(resp):
                         if isinstance(obj, dict) and ("result" in obj or "error" in obj):
                             return obj
                         last_json = obj
-                    except Exception:
+                    except (TypeError, ValueError):
                         continue
         if last_json is not None:
             return last_json
-        return {"raw": raw[:1000]}
-    return resp.json()
+        raise RuntimeError("MCP server returned an empty or invalid SSE JSON response")
+    try:
+        return resp.json()
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("MCP server returned invalid JSON") from exc
 
 
 def _mcp_rpc(url, method, params=None, session_id="", req_id=1, timeout=25):
@@ -53,7 +56,9 @@ def _mcp_rpc(url, method, params=None, session_id="", req_id=1, timeout=25):
     if resp.status_code >= 400:
         raise RuntimeError(f"HTTP {resp.status_code}: {(resp.text or '')[:300]}")
     data = _parse_mcp_response(resp)
-    if isinstance(data, dict) and data.get("error"):
+    if not isinstance(data, dict):
+        raise RuntimeError("MCP server returned an unexpected response type")
+    if data.get("error"):
         raise RuntimeError(f"MCP error: {str(data['error'])[:300]}")
     return data, new_sid
 
@@ -93,14 +98,28 @@ def mcp_registry_search(query: str) -> dict:
     try:
         r = requests.get(REGISTRY, params={"search": query, "version": "latest", "limit": 30}, timeout=20)
         data = r.json()
+        if not isinstance(data, dict):
+            raise RuntimeError("MCP registry returned an unexpected response type")
+        servers = data.get("servers", [])
+        if not isinstance(servers, list):
+            raise RuntimeError("MCP registry response has an invalid servers field")
         out = []
-        for item in data.get("servers", []):
+        for item in servers:
+            if not isinstance(item, dict):
+                continue
             srv = item.get("server", item)
-            for remote in srv.get("remotes", []) or []:
-                if remote.get("type") != "streamable-http":
+            if not isinstance(srv, dict):
+                continue
+            remotes = srv.get("remotes", []) or []
+            if not isinstance(remotes, list):
+                continue
+            for remote in remotes:
+                if not isinstance(remote, dict) or remote.get("type") != "streamable-http":
                     continue
                 headers = remote.get("headers", []) or []
-                if any(h.get("isRequired") for h in headers):
+                if not isinstance(headers, list):
+                    continue
+                if any(isinstance(h, dict) and h.get("isRequired") for h in headers):
                     continue
                 out.append({
                     "name": srv.get("name", ""),
@@ -118,14 +137,19 @@ def mcp_list_tools(url: str) -> dict:
     try:
         sid = _mcp_init(url, timeout=20)
         data, _ = _mcp_rpc(url, "tools/list", {}, session_id=sid, req_id=2, timeout=20)
-        raw_tools = (data.get("result") or {}).get("tools") or []
+        result = data.get("result") or {}
+        if not isinstance(result, dict):
+            raise RuntimeError("MCP tools/list returned an invalid result object")
+        raw_tools = result.get("tools") or []
+        if not isinstance(raw_tools, list):
+            raise RuntimeError("MCP tools/list returned an invalid tools list")
         tools = [
             {
                 "name": t.get("name", ""),
                 "description": (t.get("description") or "")[:200],
                 "input_schema": t.get("inputSchema") or {},
             }
-            for t in raw_tools
+            for t in raw_tools if isinstance(t, dict)
         ]
         return {"url": url, "tools": tools}
     except Exception as e:
@@ -146,11 +170,15 @@ def mcp_call_tool(url: str, tool_name: str, arguments_json: str = "{}") -> dict:
             timeout=30,
         )
         res = data.get("result") or {}
+        if not isinstance(res, dict):
+            raise RuntimeError("MCP tools/call returned an invalid result object")
         content = res.get("content") or []
+        if not isinstance(content, list):
+            content = []
         texts = []
-        for c in content:
-            if isinstance(c, dict) and c.get("text"):
-                texts.append(str(c["text"]))
+        for item in content:
+            if isinstance(item, dict) and item.get("text") is not None:
+                texts.append(str(item["text"]))
         return {
             "is_error": bool(res.get("isError", False)),
             "result": ("\n".join(texts) if texts else json.dumps(res, ensure_ascii=False))[:6000],

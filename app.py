@@ -1,4 +1,4 @@
-import os, re, json, base64, random, string, threading, requests, datetime, traceback
+import os, re, json, base64, random, string, threading, requests, datetime, traceback, secrets, time
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
 from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector, render_manager, phone_bridge, facebook_manager, google_bridge
@@ -9,13 +9,32 @@ except Exception:
     HTML_UI = "<!DOCTYPE html><html dir='rtl'><body style='background:#0f172a;color:#fff;font-family:sans-serif;padding:20px'><h2>Mustafa AI</h2><p>حدث خطأ بسيط في واجهة ui.py، أصلحه الآن من الدردشة.</p></body></html>"
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "mustafa_cloud_secret_2026")
+app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=(os.environ.get("COOKIE_SECURE", "true").lower() not in ("0", "false", "no")),
+    SESSION_COOKIE_SAMESITE="Lax",
+    MAX_CONTENT_LENGTH=int(os.environ.get("MAX_UPLOAD_BYTES", str(20 * 1024 * 1024))),
+)
 app.permanent_session_lifetime = datetime.timedelta(days=30)
+_LOGIN_ATTEMPTS = {}
+_LOGIN_LOCK = threading.Lock()
+_LOGIN_WINDOW_SECONDS = 900
+_LOGIN_MAX_ATTEMPTS = 5
+
+@app.after_request
+def add_security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
+    response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 LOCK_HTML = """<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mustafa AI - دخول المالك</title><style>body{margin:0;background:#090d16;color:#f1f5f9;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100dvh}.box{background:#0e1626;border:1px solid #1e293b;padding:24px;border-radius:16px;width:90%;max-width:360px;text-align:center}input{width:100%;padding:12px;margin:14px 0;border-radius:10px;border:1px solid #334155;background:#090d16;color:#fff;font-size:15px;box-sizing:border-box}button{width:100%;padding:12px;border:none;border-radius:10px;background:#0284c7;color:#fff;font-weight:bold;font-size:15px;cursor:pointer}#err{color:#f87171;font-size:13px;margin-top:10px}</style></head><body><div class="box"><h2>🔐 Mustafa AI</h2><p style="color:#94a3b8;font-size:13px">أدخل كلمة مرور المالك للدخول</p><input id="p" type="password" placeholder="كلمة المرور"><button onclick="go()">دخول</button><div id="err"></div></div><script>async function go(){const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:document.getElementById('p').value})});if(r.ok)location.reload();else document.getElementById('err').innerText='كلمة المرور غير صحيحة';}</script></body></html>"""
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
-OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD", "Mustafa2026@").strip()
+OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD", "").strip()
 REPO_NAME = "mostafa2025aden-png/mustafa-ai"
 
 
@@ -153,8 +172,8 @@ def sanitize_and_enrich_article(title, html_content, image_url="", strict_len=Tr
     # 3. Check word count (excluding HTML tags)
     plain_text = re.sub(r'<[^>]+>', ' ', cleaned)
     word_count = len([w for w in plain_text.split() if w.strip()])
-    if strict_len and word_count < 700:
-        return cleaned, f"تم إيقاف النشر مؤقتاً: طول المقال ({word_count} كلمة) أقل من المطلوب (1200+ كلمة). وسّع الشرح والأمثلة والتفاصيل ثم أعد استدعاء الأداة."
+    if strict_len and word_count < 1200:
+        return cleaned, f"تم إيقاف النشر مؤقتاً: طول المقال ({word_count} كلمة) أقل من المطلوب (1200 كلمة). وسّع الشرح والأمثلة والتفاصيل ثم أعد استدعاء الأداة."
 
     # 4. Inject JSON-LD Schema (BlogPosting) if not already present
     if "application/ld+json" not in cleaned:
@@ -195,8 +214,8 @@ ALL_TOOLS = [{"function_declarations": [
 def select_models_for_prompt(prompt):
     heavy_keywords = ["مقال", "انشر", "حدّث", "حدث", "blogger", "self_upgrade", "app.py", "tools.py", "pro_seo.py", "فحص المدونة"]
     if any(k in prompt.lower() for k in heavy_keywords):
-        return ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
-    return ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash"]
+        return ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+    return ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.1-flash-lite"]
 
 
 def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
@@ -306,7 +325,7 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
                 b_post_id = args.get("post_id", "")
                 b_img = args.get("image_url", "") or (media.get("image") if str(media.get("image", "")).startswith("http") else "")
                 if act in ("post", "update") and b_content:
-                    b_content, err_msg = sanitize_and_enrich_article(b_title, b_content, b_img, strict_len=(act == "post"))
+                    b_content, err_msg = sanitize_and_enrich_article(b_title, b_content, b_img, strict_len=(act in ("post", "update")))
                     if err_msg:
                         out = err_msg
                     else:
@@ -380,23 +399,48 @@ def background_autopost_task(mode_gold=False):
 
 @app.route("/health", methods=["GET"])
 def health():
-    return jsonify({
-        "status": "ok",
-        "time_yemen": get_yemen_dt().strftime("%Y-%m-%d %H:%M:%S"),
-        "gemini_key": bool(GEMINI_KEY),
-        "github_token": bool(GITHUB_TOKEN),
-        "blog_id": bool((os.environ.get("BLOG_ID") or "").strip()),
-        "blogger_refresh_token": bool((os.environ.get("BLOGGER_REFRESH_TOKEN") or "").strip()),
-        "cloudflare_ai": bool((os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip() and (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip())
-    })
+    result = {"status": "ok"}
+    if session.get("is_owner"):
+        result.update({
+            "time_yemen": get_yemen_dt().strftime("%Y-%m-%d %H:%M:%S"),
+            "gemini_key": bool(GEMINI_KEY),
+            "github_token": bool(GITHUB_TOKEN),
+            "blog_id": bool((os.environ.get("BLOG_ID") or "").strip()),
+            "blogger_refresh_token": bool((os.environ.get("BLOGGER_REFRESH_TOKEN") or "").strip()),
+            "cloudflare_ai": bool((os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip() and (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip())
+        })
+    return jsonify(result)
+
+
+def _login_is_limited(ip):
+    now = time.time()
+    with _LOGIN_LOCK:
+        attempts = [stamp for stamp in _LOGIN_ATTEMPTS.get(ip, []) if now - stamp < _LOGIN_WINDOW_SECONDS]
+        _LOGIN_ATTEMPTS[ip] = attempts
+        return len(attempts) >= _LOGIN_MAX_ATTEMPTS
+
+
+def _record_login_failure(ip):
+    now = time.time()
+    with _LOGIN_LOCK:
+        attempts = [stamp for stamp in _LOGIN_ATTEMPTS.get(ip, []) if now - stamp < _LOGIN_WINDOW_SECONDS]
+        attempts.append(now)
+        _LOGIN_ATTEMPTS[ip] = attempts
 
 
 @app.route("/login", methods=["POST"])
 def login():
+    ip = request.remote_addr or "unknown"
+    if _login_is_limited(ip):
+        return jsonify({"ok": False, "error": "محاولات كثيرة. حاول بعد 15 دقيقة."}), 429
     data = request.get_json(silent=True) or {}
-    pwd = (request.form.get("password") or data.get("password") or "").strip()
-    if not OWNER_PASSWORD or pwd != OWNER_PASSWORD:
+    pwd = request.form.get("password") or data.get("password") or ""
+    if not OWNER_PASSWORD or not isinstance(pwd, str) or not secrets.compare_digest(pwd, OWNER_PASSWORD):
+        _record_login_failure(ip)
         return jsonify({"ok": False, "error": "كلمة المرور غير صحيحة"}), 401
+    with _LOGIN_LOCK:
+        _LOGIN_ATTEMPTS.pop(ip, None)
+    session.clear()
     session.permanent = True
     session["user"] = "مصطفى"
     session["is_owner"] = True
@@ -428,13 +472,16 @@ def index():
 
 
 def _is_authorized_cron():
-    key = (request.args.get("key") or request.headers.get("X-Owner-Key") or "").strip()
-    return bool(session.get("is_owner") or (OWNER_PASSWORD and key == OWNER_PASSWORD))
+    if session.get("is_owner"):
+        return True
+    configured = (os.environ.get("CRON_SECRET") or "").strip()
+    supplied = (request.headers.get("X-Cron-Secret") or request.headers.get("X-Owner-Key") or request.args.get("key") or "").strip()
+    return bool(configured and supplied and secrets.compare_digest(supplied, configured))
 
 
 @app.route("/update_gold", methods=["GET", "POST"])
 def update_gold():
-    if not _is_authorized_cron() and request.headers.get("Referer", "").find("mustafa-ai") == -1:
+    if not _is_authorized_cron():
         return jsonify({"status": "error", "message": "غير مصرح"}), 401
     threading.Thread(target=background_autopost_task, args=(True,), daemon=True).start()
     return jsonify({"status": "started", "message": "جاري التحديث الدقيق لأسعار الذهب وفق الدستور في الخلفية ✅"})
@@ -442,7 +489,7 @@ def update_gold():
 
 @app.route("/auto_post", methods=["GET", "POST"])
 def auto_post():
-    if not _is_authorized_cron() and request.headers.get("Referer", "").find("mustafa-ai") == -1:
+    if not _is_authorized_cron():
         return jsonify({"status": "error", "message": "غير مصرح"}), 401
     mode_gold = (request.args.get("mode") == "gold")
     threading.Thread(target=background_autopost_task, args=(mode_gold,), daemon=True).start()
@@ -611,6 +658,8 @@ def phone_poll():
 
 @app.route("/adk-mcp-check")
 def adk_mcp_check():
+    if not session.get("is_owner"):
+        return jsonify({"error": "غير مصرح"}), 401
     from agent_adk import adk_status
     from mcp_client import mcp_status
     return jsonify({"adk": adk_status(), "mcp": mcp_status()})
@@ -618,18 +667,24 @@ def adk_mcp_check():
 
 @app.route("/adk-agent-check")
 def adk_agent_check():
+    if not session.get("is_owner"):
+        return jsonify({"error": "غير مصرح"}), 401
     from agent_adk import adk_agent_test
     return jsonify(adk_agent_test())
 
 
 @app.route("/mcp-tools-check")
 def mcp_tools_check():
+    if not session.get("is_owner"):
+        return jsonify({"error": "غير مصرح"}), 401
     from mcp_client import mcp_tools_test
     return jsonify(mcp_tools_test())
 
 
 @app.route("/adk-chat-check")
 def adk_chat_check():
+    if not session.get("is_owner"):
+        return jsonify({"error": "غير مصرح"}), 401
     from agent_adk import run_adk_chat
     q = request.args.get("q", "قل: الوكيل شغال")
     return jsonify(run_adk_chat(q))
