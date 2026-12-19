@@ -97,10 +97,21 @@ def save_memory_fact(fact: str) -> str:
         return f"error: {e}"
 
 
+def _clean_article_glitches(text: str) -> str:
+    import re
+    s = str(text or "")
+    # Remove stray Thai/Devanagari/CJK glitches occasionally emitted by Lite models
+    s = re.sub(r"[\u0e00-\u0e7f\u0900-\u097f\u3040-\u30ff\u4e00-\u9fff]+", "", s)
+    s = re.sub(r"[ \t]{2,}", " ", s)
+    return s
+
+
 def manage_blogger(action: str, title: str = "", content: str = "", labels: str = "", post_id: str = "", image_url: str = "") -> str:
     """Manage Mustafa's Blogger blog posts. action: post, list, get, update."""
     try:
         from tools import blogger_manager
+        title = _clean_article_glitches(title)
+        content = _clean_article_glitches(content)
         img = image_url or (_get_media().get("image") if str(_get_media().get("image", "")).startswith("http") else "")
         if action in ("post", "update") and content:
             from app import sanitize_and_enrich_article
@@ -233,7 +244,11 @@ def build_agent(model=None, mems="", hist=""):
         "1) Never invent numbers, prices, weather, links, or facts that did not come from a tool result in this conversation.\n"
         "2) When asked about an external MCP server, call mcp_registry_search, then mcp_list_tools, then mcp_call_tool; try at least 3 different servers before saying they failed, and include exact server names and full URLs.\n"
         "3) For live news, prices, or general weather when no MCP server responds, use search_web and open_url to get verified real figures with source names and dates.\n"
-        "4) For Blogger articles: match verified sources first, aim for 1200+ words HTML with real internal links from manage_blogger(action='list'), and avoid placeholder WhatsApp links.\n"
+        "4) For Blogger articles (STRICT QUALITY GATE):\n"
+        "   a. Verify every fact, version number, and date via search_web/open_url before writing.\n"
+        "   b. ALWAYS generate a featured Arabic cover image first using generate_image(prompt='<concise English scene> FOR_BLOG_ARTICLE', overlay_text='<short Arabic headline under 45 chars>') before calling manage_blogger(action='post').\n"
+        "   c. Proofread carefully in clear Modern Standard Arabic: ZERO spelling mistakes, ZERO broken grammar, ZERO stray non-Arabic characters, and NEVER exaggerate word count (report actual approximate length honestly).\n"
+        "   d. Format cleanly with HTML (<h2>, <h3>, <p>, <ul><li>, <strong>), include real internal links from manage_blogger(action='list'), cite the real source link at the end, and avoid placeholder WhatsApp links.\n"
         "5) When asked to inspect your own files (app.py, tools.py, agent_adk.py, mcp_client.py), actually call read_project_file first — never guess line numbers."
         + extra
     )
