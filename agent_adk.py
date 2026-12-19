@@ -6,10 +6,11 @@ import threading
 from mcp_client import mcp_registry_search, mcp_list_tools, mcp_call_tool
 
 MODELS = [
+    # Prefer current GA models; Gemini 2.5 Flash and 2.5 Flash-Lite retired on 2026-10-20.
     "gemini-3.8-flash",
-    "gemini-2.5-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
-    "gemini-2.5-flash-lite",
     "gemini-3.1-flash-lite",
 ]
 
