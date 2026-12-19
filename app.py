@@ -355,7 +355,8 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
         if not res:
             err_txt = " | ".join(errs)[:400]
             send_notify(f"⚠️ تنبيه: تعذر الاتصال بنموذج Gemini في Mustafa AI.\n<code>{err_txt}</code>")
-            return "عذراً يا مصطفى، واجهنا ضغطاً مؤقتاً، أعد المحاولة الآن.", media
+            from provider_errors import gemini_failure_message
+            return gemini_failure_message(errs), media
         cparts = res["candidates"][0]["content"]["parts"]
         fcalls = [p["functionCall"] for p in cparts if "functionCall" in p]
         txt_all = "".join([p.get("text", "") for p in cparts])
