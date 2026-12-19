@@ -5,7 +5,7 @@ import threading
 
 from mcp_client import mcp_registry_search, mcp_list_tools, mcp_call_tool
 
-MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.1-flash-lite"]
+MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
 
 _CTX = threading.local()
 
@@ -244,11 +244,18 @@ def build_agent(model=None, mems="", hist=""):
         "1) Never invent numbers, prices, weather, links, or facts that did not come from a tool result in this conversation.\n"
         "2) When asked about an external MCP server, call mcp_registry_search, then mcp_list_tools, then mcp_call_tool; try at least 3 different servers before saying they failed, and include exact server names and full URLs.\n"
         "3) For live news, prices, or general weather when no MCP server responds, use search_web and open_url to get verified real figures with source names and dates.\n"
-        "4) For Blogger articles (STRICT QUALITY GATE):\n"
-        "   a. Verify every fact, version number, and date via search_web/open_url before writing.\n"
+        "4) For Blogger articles (MUSTAFA GOLD-STANDARD BLUEPRINT — ZERO FILLER):\n"
+        "   a. For news/updates, call search_web AND MUST call open_url on the actual source article BEFORE writing. Include the real source URL & exact date — NEVER invent vague phrases like 'تقارير الأمن السيبراني'.\n"
         "   b. ALWAYS generate a featured Arabic cover image first using generate_image(prompt='<concise English scene> FOR_BLOG_ARTICLE', overlay_text='<short Arabic headline under 45 chars>') before calling manage_blogger(action='post').\n"
-        "   c. Proofread carefully in clear Modern Standard Arabic: ZERO spelling mistakes, ZERO broken grammar, ZERO stray non-Arabic characters, and NEVER exaggerate word count (report actual approximate length honestly).\n"
-        "   d. Format cleanly with HTML (<h2>, <h3>, <p>, <ul><li>, <strong>), include real internal links from manage_blogger(action='list'), cite the real source link at the end, and avoid placeholder WhatsApp links.\n"
+        "   c. Use THIS exact RTL HTML structure (NEVER repeat the article title inside content):\n"
+        "      1) Top Dark Summary Card: <div dir=\"rtl\" style=\"background:#0f172a;color:#f8fafc;border-right:4px solid #22c55e;border-radius:12px;padding:18px 20px;margin:0 0 22px 0;line-height:1.8;\"><strong style=\"color:#4ade80;font-size:18px;\">📌 الزبدة / الخلاصة السريعة (تحديث 2026):</strong><br><p style=\"margin:8px 0 0 0;\">Direct 2-3 sentence actionable answer.</p></div>\n"
+        "      2) Short relatable intro (2 tight paragraphs about the real user problem, zero generic clichés).\n"
+        "      3) Section <h2>🔍 لماذا تحدث المشكلة / تفاصيل التحديث؟</h2> with concrete, verified bullet points.\n"
+        "      4) Warning callout box: <div dir=\"rtl\" style=\"background:#451a03;color:#fef3c7;border-right:4px solid #f59e0b;border-radius:10px;padding:14px 18px;margin:18px 0;\"><strong>⚠️ تحذير مهم:</strong> practical caution.</div>\n"
+        "      5) Section <h2>🛠 الحل النهائي والخطوات العملية (2026)</h2> with numbered <h3> steps, exact menu paths (الإعدادات ← ...), and ✔ / ✖ examples.\n"
+        "      6) Section <h2>❓ الأسئلة الشائعة (FAQ)</h2> with 3-4 real Q&As in <h3> + concise <p> answers.\n"
+        "      7) ONE single bottom section <h2>📚 شروحات هامة قد تهمك في مدونة مصطفى:</h2> with ONLY 2-3 truly related real links from manage_blogger(action='list'). NEVER stuff random links inside body paragraphs!\n"
+        "   d. Proofread strictly in clear Arabic: ZERO typos, ZERO stray non-Arabic glyphs, ZERO AI filler phrases, and report actual approximate word count honestly.\n"
         "5) When asked to inspect your own files (app.py, tools.py, agent_adk.py, mcp_client.py), actually call read_project_file first — never guess line numbers."
         + extra
     )
