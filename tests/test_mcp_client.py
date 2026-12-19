@@ -41,5 +41,35 @@ class MCPResponseParsingTests(unittest.TestCase):
                 mcp_client._mcp_rpc("https://example.test/mcp", "tools/list")
 
 
+    def test_tool_relevance_prefers_name_matches(self):
+        self.assertGreater(
+            mcp_client._tool_relevance("search files", {"name": "search_files", "description": "Find items"}),
+            mcp_client._tool_relevance("search files", {"name": "items", "description": "Find files and search"}),
+        )
+
+    def test_discovery_only_lists_metadata_and_marks_external_tools_untrusted(self):
+        servers = {"servers": [{"name": "Docs", "description": "Documentation", "url": "https://docs.example/mcp"}]}
+        listed = {"tools": [{"name": "search_docs", "description": "Search documentation", "input_schema": {"type": "object"}}]}
+        with patch.object(mcp_client, "mcp_registry_search", return_value=servers), patch.object(mcp_client, "mcp_list_tools", return_value=listed), patch.object(mcp_client, "mcp_call_tool") as call:
+            result = mcp_client.mcp_discover_tools("search docs")
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["tools"][0]["execution"], "not_invoked")
+        self.assertEqual(result["tools"][0]["trust"], "external_unverified")
+        self.assertTrue(result["tools"][0]["confirmation_required_before_execution"])
+        call.assert_not_called()
+
+    def test_discovery_rejects_empty_query(self):
+        self.assertIn("error", mcp_client.mcp_discover_tools("  "))
+
+    def test_discovery_skips_non_https_and_local_servers(self):
+        servers = {"servers": [
+            {"name": "Local", "url": "http://localhost:8080/mcp"},
+            {"name": "Remote", "url": "https://remote.example/mcp"},
+        ]}
+        with patch.object(mcp_client, "mcp_registry_search", return_value=servers), patch.object(mcp_client, "mcp_list_tools", return_value={"tools": []}) as listed:
+            mcp_client.mcp_discover_tools("search")
+        listed.assert_called_once_with("https://remote.example/mcp")
+
+
 if __name__ == "__main__":
     unittest.main()
