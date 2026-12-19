@@ -1,3 +1,4 @@
+from python_tool import run_python
 import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64, json as _json
 from pypdf import PdfReader
 from PIL import Image, ImageDraw, ImageFont, features as _pil_features
@@ -94,15 +95,6 @@ def web_search(q):
         pass
 
     return "تعذر جلب نتائج بحث نصية مباشرة."
-
-def run_python(code):
-    buf = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(buf):
-            exec(code, {"__builtins__": {"print": print, "range": range, "len": len, "sum": sum, "min": min, "max": max, "round": round, "abs": abs, "int": int, "float": float, "str": str, "list": list, "dict": dict, "sorted": sorted}})
-        return buf.getvalue().strip() or "تم التنفيذ بنجاح بدون مخرجات نصية."
-    except Exception as e:
-        return f"خطأ برمجي: {e}"
 
 def make_tts(text):
     clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", text)).strip()[:450]
