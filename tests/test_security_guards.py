@@ -10,11 +10,17 @@ class SecurityGuardRegressionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = (ROOT / "app.py").read_text(encoding="utf-8")
         cls.config = (ROOT / "config.py").read_text(encoding="utf-8")
+        cls.tools = (ROOT / "tools.py").read_text(encoding="utf-8")
 
     def test_no_built_in_owner_password_fallback(self):
         self.assertIn('OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD", "").strip()', self.app)
         self.assertIn('OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD", "")', self.config)
         self.assertNotIn('Mustafa2026@', self.app + self.config)
+
+    def test_google_bridge_has_no_built_in_shared_secret(self):
+        self.assertNotIn('mustafa_bridge_2026_x9k', self.tools)
+        self.assertIn('GOOGLE_BRIDGE_SECRET', self.tools)
+        self.assertIn('if not secret:', self.tools)
 
     def test_cron_routes_do_not_trust_referer(self):
         self.assertNotIn('request.headers.get("Referer"', self.app)
