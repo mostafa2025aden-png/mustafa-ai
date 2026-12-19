@@ -1,6 +1,7 @@
 import os, re, json, base64, random, string, threading, requests, datetime, traceback, secrets, time
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
+from task_store import create_task, get_task, update_task
 from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector, render_manager, phone_bridge, facebook_manager, google_bridge
 
 try:
@@ -432,6 +433,7 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
 def background_worker(job_id, full_msg, u, mems, hist, b64, mime):
     """Run a chat task and always persist a terminal state for the waiting UI."""
     db = None
+    update_task(job_id, "running", progress=5)
     try:
         rp, media = __import__("agent_adk").chat_with_fallback(
             full_msg, run_agent, u, mems, hist, b64, mime
@@ -445,6 +447,7 @@ def background_worker(job_id, full_msg, u, mems, hist, b64, mime):
             (str(rp or "تم التنفيذ دون نص."), mtype, murl, job_id),
         )
         db.commit()
+        update_task(job_id, "success", progress=100, result=str(rp or ""))
     except Exception as exc:
         traceback.print_exc()
         error_text = f"❌ فشل تنفيذ المهمة: {type(exc).__name__}: {str(exc)[:500]}"
@@ -456,6 +459,7 @@ def background_worker(job_id, full_msg, u, mems, hist, b64, mime):
                 (error_text, job_id),
             )
             db.commit()
+            update_task(job_id, "failed", progress=100, result=error_text, error=error_text)
         except Exception:
             traceback.print_exc()
     finally:
@@ -599,26 +603,28 @@ def auto_post():
 def task_status(job_id):
     if not session.get("is_owner"):
         return jsonify({"status": "error", "reply": "غير مصرح"}), 401
+    room_id = request.args.get("room", type=int)
+    if room_id is None:
+        return jsonify({"status": "error", "reply": "معرّف الغرفة مطلوب"}), 400
+    task = get_task(job_id, "مصطفى", room_id)
+    if not task:
+        return jsonify({"status": "error", "reply": "المهمة غير موجودة أو لا تخص هذه الغرفة"}), 404
     db = get_db()
     try:
         row = db.execute(
-            "SELECT text, mtype, murl FROM msgs WHERE id=? AND sender='ai'",
-            (job_id,),
+            "SELECT text, mtype, murl FROM msgs WHERE id=? AND room_id=? AND sender='ai'",
+            (job_id, room_id),
         ).fetchone()
     finally:
         db.close()
     if not row:
-        return jsonify({"status": "error", "reply": "المهمة غير موجودة"}), 404
+        return jsonify({"status": "error", "reply": "نتيجة المهمة غير موجودة"}), 404
     reply, mtype, murl = row
-    if str(reply or "").startswith("⏳ جاري التنفيذ"):
-        status = "pending"
-    elif str(reply or "").startswith("❌ فشل تنفيذ المهمة:"):
-        status = "failed"
-    else:
-        status = "success"
     return jsonify({
-        "status": status,
-        "reply": reply or "",
+        "status": task["status"],
+        "progress": task["progress"],
+        "reply": reply or task["result"] or "",
+        "error": task["error"],
         "image": murl if mtype == "image" else "",
         "video": murl if mtype == "video" else "",
     })
@@ -669,6 +675,7 @@ def chat():
         job_id = cur.lastrowid
         db.close()
         try:
+            create_task(job_id, u, rid)
             threading.Thread(
                 target=background_worker,
                 args=(job_id, full_msg, u, mems, hist, b64, mime),
@@ -676,6 +683,7 @@ def chat():
             ).start()
         except Exception as exc:
             error_text = f"❌ فشل بدء المهمة: {type(exc).__name__}: {str(exc)[:300]}"
+            update_task(job_id, "failed", progress=100, result=error_text, error=error_text)
             fail_db = get_db()
             try:
                 fail_db.execute("UPDATE msgs SET text=? WHERE id=?", (error_text, job_id))
