@@ -95,21 +95,21 @@ def web_search(q):
     return "تعذر جلب نتائج بحث نصية مباشرة."
 
 def make_tts(text):
+    from gemini_keys import get_gemini_api_keys
     clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", text)).strip()[:450]
     os.makedirs("static/outputs", exist_ok=True)
     fn = f"tts_{int(time.time())}.mp3"
     fp = os.path.join("static", "outputs", fn)
     
-    api_key = os.environ.get("GEMINI_API_KEY")
     success = False
-    if api_key:
+    payload = {
+        "contents": [{"parts": [{"text": clean}]}],
+        "audioConfig": {"audioEncoding": "MP3"}
+    }
+    for api_key in get_gemini_api_keys():
         try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateAudio?key={api_key}"
-            headers = {"Content-Type": "application/json"}
-            payload = {
-                "contents": [{"parts": [{"text": clean}]}],
-                "audioConfig": {"audioEncoding": "MP3"}
-            }
+            url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateAudio"
+            headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
             res = requests.post(url, json=payload, headers=headers, timeout=20)
             if res.status_code == 200:
                 data = res.json()
@@ -123,13 +123,13 @@ def make_tts(text):
                         audio_content = base64.b64decode(part["audioBytes"])
                 except Exception:
                     pass
-                
                 if audio_content:
                     with open(fp, "wb") as f:
                         f.write(audio_content)
                     success = True
+                    break
         except Exception:
-            pass
+            continue
 
     if not success:
         try:
@@ -339,6 +339,7 @@ def _apply_arabic_card(img_bytes, overlay_text, target_w=1200, target_h=675):
 
 
 def make_image(prompt, overlay_text="", width=1200, height=675):
+    from gemini_keys import get_gemini_api_keys
     os.makedirs("static/outputs", exist_ok=True)
     ts = int(time.time())
     fn = f"img_{ts}.jpg"
@@ -378,8 +379,9 @@ def make_image(prompt, overlay_text="", width=1200, height=675):
         except Exception:
             pass
 
-    api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
-    if not img_bytes and api_key:
+    for api_key in get_gemini_api_keys():
+        if img_bytes:
+            break
         for img_model in ["gemini-2.5-flash-image", "gemini-3.1-flash-image"]:
             try:
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{img_model}:generateContent"

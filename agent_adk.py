@@ -1,5 +1,6 @@
 import netrc
 import os
+from gemini_keys import get_gemini_api_keys
 import datetime
 import threading
 
@@ -13,6 +14,7 @@ MODELS = [
 ]
 
 _CTX = threading.local()
+_GEMINI_KEY_LOCK = threading.Lock()
 
 
 def _get_media():
@@ -333,20 +335,31 @@ def _run_once(message, model, mems="", hist="", user="مصطفى"):
 
 
 def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مصطفى") -> dict:
-    if not os.environ.get("GOOGLE_API_KEY") and os.environ.get("GEMINI_API_KEY"):
-        os.environ["GOOGLE_API_KEY"] = os.environ["GEMINI_API_KEY"]
+    api_keys = get_gemini_api_keys()
+    if not api_keys:
+        return {"error": "لم يتم ضبط أي مفتاح Gemini API في متغيرات البيئة."}
 
-    last_error = ""
-    for model in MODELS:
+    with _GEMINI_KEY_LOCK:
+        previous_google_key = os.environ.get("GOOGLE_API_KEY")
+        last_error = ""
         try:
-            text, media = _run_once(message, model, mems=mems, hist=hist, user=user)
-            if text:
-                return {"reply": text, "media": media}
-            last_error = "empty_reply"
-        except Exception as e:
-            last_error = str(e)
-            continue
-    return {"error": last_error}
+            for api_key in api_keys:
+                os.environ["GOOGLE_API_KEY"] = api_key
+                for model in MODELS:
+                    try:
+                        text, media = _run_once(message, model, mems=mems, hist=hist, user=user)
+                        if text:
+                            return {"reply": text, "media": media}
+                        last_error = "empty_reply"
+                    except Exception as exc:
+                        last_error = f"{type(exc).__name__}: {str(exc).replace(api_key, '[redacted]')[:240]}"
+                        continue
+        finally:
+            if previous_google_key is None:
+                os.environ.pop("GOOGLE_API_KEY", None)
+            else:
+                os.environ["GOOGLE_API_KEY"] = previous_google_key
+    return {"error": last_error or "تعذر الاتصال بجميع مفاتيح Gemini المتاحة."}
 
 
 def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mime=None):
