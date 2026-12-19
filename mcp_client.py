@@ -198,6 +198,32 @@ def _tool_relevance(query: str, tool: dict) -> int:
     return sum(3 if term in str(tool.get("name", "")).lower() else 1 for term in terms if term in haystack)
 
 
+
+def _is_public_https_url(url: str) -> bool:
+    """Reject non-HTTPS, credentialed, local, and non-public MCP endpoints."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+
+    try:
+        parsed = urlparse(str(url or ""))
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or not host or parsed.username or parsed.password:
+            return False
+        if host in {"localhost", "localhost.localdomain"} or host.endswith((".localhost", ".local", ".internal")):
+            return False
+        try:
+            literal = ipaddress.ip_address(host)
+            return literal.is_global
+        except ValueError:
+            pass
+        records = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+        addresses = {ipaddress.ip_address(row[4][0].split("%", 1)[0]) for row in records}
+        return bool(addresses) and all(address.is_global for address in addresses)
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def mcp_discover_tools(query: str, limit: int = 12) -> dict:
     """Discover and rank relevant tools across public MCP registry servers.
 
@@ -224,9 +250,7 @@ def mcp_discover_tools(query: str, limit: int = 12) -> dict:
     inspected = []
     for server in (registry.get("servers") or [])[:6]:
         url = str(server.get("url") or "").strip()
-        parsed = urlparse(url)
-        host = (parsed.hostname or "").lower()
-        if parsed.scheme != "https" or not host or host in {"localhost", "127.0.0.1", "::1"} or host.endswith(".local"):
+        if not _is_public_https_url(url):
             continue
         listed = mcp_list_tools(url)
         if listed.get("error"):
