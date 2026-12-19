@@ -23,8 +23,8 @@ def read_url(u):
         r = safe_public_get(u, headers=H, timeout=7, max_redirects=4)
         if r.status_code != 200:
             return f"تعذر فتح الرابط: HTTP {r.status_code}"
-        t = re.sub(r"<(script|style).*?>.*?</\\1>", "", r.text, flags=re.S)
-        clean = re.sub(r"\\s+", " ", re.sub(r"<[^>]+>", " ", t)).strip()
+        t = re.sub(r"<(script|style).*?>.*?</\1>", "", r.text, flags=re.S)
+        clean = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", t)).strip()
         return clean[:5000] if len(clean) >= 400 else "تعذر استخراج محتوى نصي كافٍ من الرابط."
     except ValueError as e:
         return f"رفض فتح الرابط لأسباب أمنية: {e}"
