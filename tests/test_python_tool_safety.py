@@ -1,6 +1,6 @@
 import unittest
 
-from tools import run_python
+from python_tool import run_python
 
 
 class PythonToolSafetyTests(unittest.TestCase):
