@@ -121,7 +121,7 @@ def manage_blogger(action: str, title: str = "", content: str = "", labels: str 
         img = image_url or (_get_media().get("image") if str(_get_media().get("image", "")).startswith("http") else "")
         if action in ("post", "update") and content:
             from app import sanitize_and_enrich_article
-            content, err = sanitize_and_enrich_article(title, content, img, strict_len=(action == "post"))
+            content, err = sanitize_and_enrich_article(title, content, img, strict_len=(action in ("post", "update")))
             if err:
                 return err
         return str(blogger_manager(action, title, content, labels, post_id, image_url=img))
