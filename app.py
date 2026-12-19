@@ -66,14 +66,51 @@ def send_notify(msg):
 def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old_text="", new_text="", allow_delete=False):
     if not GITHUB_TOKEN:
         return "مفتاح GITHUB_TOKEN غير مضاف في Render."
+
+    from urllib.parse import quote
+
+    branch = (os.environ.get("MUSTAFA_AI_EDIT_BRANCH") or "mustafa-ai/self-upgrade").strip()
+    if not branch or branch.lower() in {"main", "master"}:
+        return "تم رفض التعديل: تعديلات الوكيل يجب أن تكون على فرع مستقل وليس على الفرع الرئيسي."
+    if not re.fullmatch(r"[A-Za-z0-9._/-]{1,180}", branch) or ".." in branch or branch.endswith("/"):
+        return "تم رفض التعديل: اسم فرع التحديث غير صالح."
+
     safe_name = os.path.basename((filename or "").strip())
     if not safe_name:
         return "تم رفض الحفظ: اسم الملف غير صالح."
+
     host = ".".join(["api", "github", "com"])
-    u = f"https://{host}/repos/{REPO_NAME}/contents/{safe_name}"
+    repo_url = f"https://{host}/repos/{REPO_NAME}"
     h = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
-    r = requests.get(u, headers=h, timeout=20).json()
-    current_code = base64.b64decode(r["content"]).decode("utf-8", errors="ignore") if r.get("content") else ""
+    branch_url = f"{repo_url}/branches/{quote(branch, safe='')}"
+    branch_res = requests.get(branch_url, headers=h, timeout=20)
+
+    if branch_res.status_code == 404:
+        main_res = requests.get(f"{repo_url}/branches/main", headers=h, timeout=20)
+        if main_res.status_code != 200:
+            return f"تعذر قراءة main لإنشاء فرع التحديث ({main_res.status_code})."
+        main_sha = (main_res.json().get("commit") or {}).get("sha")
+        if not main_sha:
+            return "تعذر تحديد commit الفرع الرئيسي لإنشاء فرع التحديث."
+        create_res = requests.post(
+            f"{repo_url}/git/refs",
+            headers=h,
+            json={"ref": f"refs/heads/{branch}", "sha": main_sha},
+            timeout=20,
+        )
+        if create_res.status_code not in (200, 201, 422):
+            return f"تعذر إنشاء فرع التحديث ({create_res.status_code}): {create_res.text[:180]}"
+        branch_res = requests.get(branch_url, headers=h, timeout=20)
+
+    if branch_res.status_code != 200:
+        return f"تعذر التحقق من فرع التحديث ({branch_res.status_code})."
+
+    u = f"{repo_url}/contents/{quote(safe_name, safe='')}"
+    r = requests.get(u, headers=h, params={"ref": branch}, timeout=20)
+    if r.status_code not in (200, 404):
+        return f"تعذر قراءة {safe_name} من فرع التحديث ({r.status_code})."
+    file_data = r.json() if r.status_code == 200 else {}
+    current_code = base64.b64decode(file_data["content"]).decode("utf-8", errors="ignore") if file_data.get("content") else ""
 
     if old_text:
         if not current_code or old_text not in current_code:
@@ -128,15 +165,15 @@ def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old
         except Exception as e:
             return f"تم رفض الحفظ لوجود خطأ برمجي (Syntax Error): {e}"
 
-    # Automatic backup in backups/ before modifying an existing file
     backup_note = ""
-    if current_code and r.get("sha"):
+    if current_code and file_data.get("sha"):
         ts = get_yemen_dt().strftime("%Y%m%d_%H%M%S")
         backup_path = f"backups/{safe_name}_{ts}.bak"
-        backup_url = f"https://{host}/repos/{REPO_NAME}/contents/{backup_path}"
+        backup_url = f"{repo_url}/contents/{backup_path}"
         backup_payload = {
             "message": f"Backup before AI edit: {safe_name}",
             "content": base64.b64encode(current_code.encode("utf-8")).decode(),
+            "branch": branch,
         }
         try:
             b_res = requests.put(backup_url, headers=h, json=backup_payload, timeout=20)
@@ -146,12 +183,48 @@ def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old
         except Exception as e:
             return f"تم رفض الحفظ: تعذر إنشاء النسخة الاحتياطية قبل التعديل: {e}"
 
-    payload = {"message": commit_msg, "content": base64.b64encode(final_code.encode("utf-8")).decode()}
-    if r.get("sha"):
-        payload["sha"] = r["sha"]
+    payload = {
+        "message": commit_msg,
+        "content": base64.b64encode(final_code.encode("utf-8")).decode(),
+        "branch": branch,
+    }
+    if file_data.get("sha"):
+        payload["sha"] = file_data["sha"]
     res = requests.put(u, headers=h, json=payload, timeout=25)
-    return f"تم تطوير {safe_name} وحفظه في GitHub بنجاح بعد اجتياز جميع فحوصات الأمان ✅{backup_note}" if res.status_code in (200, 201) else f"فشل: {res.text[:120]}"
+    if res.status_code not in (200, 201):
+        return f"فشل حفظ التعديل في الفرع {branch}: {res.text[:180]}"
 
+    pr_url = ""
+    try:
+        prs_res = requests.get(
+            f"{repo_url}/pulls",
+            headers=h,
+            params={"state": "open", "head": f"mostafa2025aden-png:{branch}", "base": "main"},
+            timeout=15,
+        )
+        if prs_res.status_code == 200:
+            open_prs = prs_res.json()
+            if open_prs:
+                pr_url = open_prs[0].get("html_url", "")
+            else:
+                pr_res = requests.post(
+                    f"{repo_url}/pulls",
+                    headers=h,
+                    json={
+                        "title": f"Mustafa AI self-upgrade: {safe_name}",
+                        "head": branch,
+                        "base": "main",
+                        "body": "تغييرات مقترحة أنشأها Mustafa AI على فرع مستقل. راجع الاختبارات والفروقات قبل الدمج.",
+                    },
+                    timeout=15,
+                )
+                if pr_res.status_code in (200, 201):
+                    pr_url = pr_res.json().get("html_url", "")
+    except Exception:
+        pass
+
+    pr_note = f" وطلب الدمج: {pr_url}" if pr_url else "؛ لم أتمكن من إنشاء/تحديد طلب دمج تلقائياً، لذا راجع الفرع يدوياً."
+    return f"تم حفظ التعديل في الفرع المستقل {branch} دون المساس بـ main{backup_note}{pr_note}"
 
 def sanitize_and_enrich_article(title, html_content, image_url="", strict_len=True):
     if not html_content:
