@@ -14,6 +14,7 @@ MODELS = [
 ]
 
 _CTX = threading.local()
+_GEMINI_KEY_LOCK = threading.Lock()
 
 
 def _get_media():
@@ -338,25 +339,26 @@ def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مص
     if not api_keys:
         return {"error": "لم يتم ضبط أي مفتاح Gemini API في متغيرات البيئة."}
 
-    previous_google_key = os.environ.get("GOOGLE_API_KEY")
-    last_error = ""
-    try:
-        for api_key in api_keys:
-            os.environ["GOOGLE_API_KEY"] = api_key
-            for model in MODELS:
-                try:
-                    text, media = _run_once(message, model, mems=mems, hist=hist, user=user)
-                    if text:
-                        return {"reply": text, "media": media}
-                    last_error = "empty_reply"
-                except Exception as exc:
-                    last_error = f"{type(exc).__name__}: {str(exc)[:240]}"
-                    continue
-    finally:
-        if previous_google_key is None:
-            os.environ.pop("GOOGLE_API_KEY", None)
-        else:
-            os.environ["GOOGLE_API_KEY"] = previous_google_key
+    with _GEMINI_KEY_LOCK:
+        previous_google_key = os.environ.get("GOOGLE_API_KEY")
+        last_error = ""
+        try:
+            for api_key in api_keys:
+                os.environ["GOOGLE_API_KEY"] = api_key
+                for model in MODELS:
+                    try:
+                        text, media = _run_once(message, model, mems=mems, hist=hist, user=user)
+                        if text:
+                            return {"reply": text, "media": media}
+                        last_error = "empty_reply"
+                    except Exception as exc:
+                        last_error = f"{type(exc).__name__}: {str(exc)[:240]}"
+                        continue
+        finally:
+            if previous_google_key is None:
+                os.environ.pop("GOOGLE_API_KEY", None)
+            else:
+                os.environ["GOOGLE_API_KEY"] = previous_google_key
     return {"error": last_error or "تعذر الاتصال بجميع مفاتيح Gemini المتاحة."}
 
 
