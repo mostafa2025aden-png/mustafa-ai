@@ -191,7 +191,7 @@ def mcp_call_tool(url: str, tool_name: str, arguments_json: str = "{}") -> dict:
 def _tool_relevance(query: str, tool: dict) -> int:
     """Small deterministic lexical ranker; the model makes the final choice."""
     import re
-    terms = {x.lower() for x in re.findall(r"[\\w\\u0600-\\u06ff]+", query or "") if len(x) > 1}
+    terms = {x.lower() for x in re.findall(r"[\w\u0600-\u06ff]+", query or "") if len(x) > 1}
     haystack = " ".join((str(tool.get("name", "")), str(tool.get("description", "")))).lower()
     if not terms:
         return 0
