@@ -52,7 +52,7 @@ class SecurityGuardRegressionTests(unittest.TestCase):
         self.assertIn('except Exception as exc:', worker)
         self.assertIn('❌ فشل تنفيذ المهمة:', worker)
         self.assertIn('@app.route("/task_status/<int:job_id>"', self.app)
-        self.assertIn('"status": status', self.app)
+        self.assertIn('"status": task["status"]', self.app)
 
     def test_ui_polls_background_tasks_without_forced_reload(self):
         ui = (ROOT / "ui.py").read_text(encoding="utf-8")
