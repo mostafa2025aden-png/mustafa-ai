@@ -430,13 +430,40 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
 
 
 def background_worker(job_id, full_msg, u, mems, hist, b64, mime):
-    rp, media = __import__("agent_adk").chat_with_fallback(full_msg, run_agent, u, mems, hist, b64, mime)
-    db = get_db()
-    mtype = "video" if "video" in media else ("image" if "image" in media else "")
-    murl = media.get("video") or media.get("image") or ""
-    db.execute("UPDATE msgs SET text=?, mtype=?, murl=? WHERE id=?", (rp, mtype, murl, job_id))
-    db.commit()
-    db.close()
+    """Run a chat task and always persist a terminal state for the waiting UI."""
+    db = None
+    try:
+        rp, media = __import__("agent_adk").chat_with_fallback(
+            full_msg, run_agent, u, mems, hist, b64, mime
+        )
+        media = media if isinstance(media, dict) else {}
+        mtype = "video" if media.get("video") else ("image" if media.get("image") else "")
+        murl = media.get("video") or media.get("image") or ""
+        db = get_db()
+        db.execute(
+            "UPDATE msgs SET text=?, mtype=?, murl=? WHERE id=?",
+            (str(rp or "تم التنفيذ دون نص."), mtype, murl, job_id),
+        )
+        db.commit()
+    except Exception as exc:
+        traceback.print_exc()
+        error_text = f"❌ فشل تنفيذ المهمة: {type(exc).__name__}: {str(exc)[:500]}"
+        try:
+            if db is None:
+                db = get_db()
+            db.execute(
+                "UPDATE msgs SET text=?, mtype='', murl='' WHERE id=?",
+                (error_text, job_id),
+            )
+            db.commit()
+        except Exception:
+            traceback.print_exc()
+    finally:
+        if db is not None:
+            try:
+                db.close()
+            except Exception:
+                traceback.print_exc()
 
 
 def background_autopost_task(mode_gold=False):
@@ -569,6 +596,35 @@ def auto_post():
     return jsonify({"status": "started", "message": "جاري إنشاء ونشر المقال وفق دستور المدونة الاحترافي في الخلفية ✅"})
 
 
+@app.route("/task_status/<int:job_id>", methods=["GET"])
+def task_status(job_id):
+    if not session.get("is_owner"):
+        return jsonify({"status": "error", "reply": "غير مصرح"}), 401
+    db = get_db()
+    try:
+        row = db.execute(
+            "SELECT text, mtype, murl FROM msgs WHERE id=? AND sender='ai'",
+            (job_id,),
+        ).fetchone()
+    finally:
+        db.close()
+    if not row:
+        return jsonify({"status": "error", "reply": "المهمة غير موجودة"}), 404
+    reply, mtype, murl = row
+    if str(reply or "").startswith("⏳ جاري التنفيذ"):
+        status = "pending"
+    elif str(reply or "").startswith("❌ فشل تنفيذ المهمة:"):
+        status = "failed"
+    else:
+        status = "success"
+    return jsonify({
+        "status": status,
+        "reply": reply or "",
+        "image": murl if mtype == "image" else "",
+        "video": murl if mtype == "video" else "",
+    })
+
+
 @app.route("/chat", methods=["POST"])
 def chat():
     if not session.get("is_owner"):
@@ -614,8 +670,26 @@ def chat():
         db.commit()
         job_id = cur.lastrowid
         db.close()
-        threading.Thread(target=background_worker, args=(job_id, full_msg, u, mems, hist, b64, mime), daemon=True).start()
-        return jsonify({"reply": "⏳ تم استلام أمرك يا مصطفى! جاري التنفيذ في الخلفية (حدّث الصفحة بعد 30 ثانية لرؤية النتيجة ✅)."})
+        try:
+            threading.Thread(
+                target=background_worker,
+                args=(job_id, full_msg, u, mems, hist, b64, mime),
+                daemon=True,
+            ).start()
+        except Exception as exc:
+            error_text = f"❌ فشل بدء المهمة: {type(exc).__name__}: {str(exc)[:300]}"
+            fail_db = get_db()
+            try:
+                fail_db.execute("UPDATE msgs SET text=? WHERE id=?", (error_text, job_id))
+                fail_db.commit()
+            finally:
+                fail_db.close()
+            return jsonify({"reply": error_text, "job_id": job_id, "status": "failed"}), 500
+        return jsonify({
+            "reply": "⏳ تم استلام أمرك. جاري التنفيذ ويمكن متابعة النتيجة هنا دون تحديث الصفحة.",
+            "job_id": job_id,
+            "status": "pending",
+        })
     db.close()
     rp, media = __import__("agent_adk").chat_with_fallback(full_msg, run_agent, u, mems, hist, b64, mime)
     audio_url = ""
