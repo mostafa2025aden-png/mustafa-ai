@@ -437,16 +437,30 @@ def make_image(prompt, overlay_text="", width=1200, height=675):
 
 
 def make_video(script, prompt):
+    # Paid real-video generation is opt-in; no provider call occurs unless enabled.
+    if (os.environ.get("ENABLE_CLOUDFLARE_VIDEO") or "").strip().lower() in ("1", "true", "yes", "on"):
+        account_id = (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip()
+        api_token = (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip()
+        if not account_id or not api_token:
+            print("Cloudflare video is enabled but provider credentials are missing.")
+            return ""
+        try:
+            from video_provider import generate_cloudflare_video
+            resolution = (os.environ.get("CLOUDFLARE_VIDEO_RESOLUTION") or "720p").strip().lower()
+            return generate_cloudflare_video(script, prompt, account_id, api_token, resolution=resolution)
+        except Exception as exc:
+            print(f"Cloudflare real-video generation failed: {type(exc).__name__}")
+            return ""
+
+    # Honest compatibility fallback: this is a still-image slideshow, not AI-generated motion.
     os.makedirs("static/outputs", exist_ok=True)
     ts = int(time.time())
-    clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", script)).strip()
+    clean = re.sub(r"\\s+", " ", re.sub(r"[^\\u0600-\\u06FF0-9\\s،؟.]", " ", script)).strip()
     aud = os.path.join("static", "outputs", f"tmp_a_{ts}.mp3")
     vname = f"vid_{ts}.mp4"
     vpath = os.path.join("static", "outputs", vname)
     p = "image." + "pollinations." + "ai/prompt"
-    
     subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", aud], check=True)
-    
     clips, temps = [], [aud]
     angles = ["cinematic wide shot", "dynamic close up", "dramatic lighting angle"]
     for i, ang in enumerate(angles):
@@ -454,16 +468,21 @@ def make_video(script, prompt):
         cp = os.path.join("static", "outputs", f"tmp_c_{ts}_{i}.mp4")
         temps.extend([ip, cp])
         r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:45])}%20{urllib.parse.quote(ang)}?width=1024&height=1024&nologo=true&seed={ts+i*7}", headers=H, timeout=60)
-        open(ip, "wb").write(r.content)
+        if r.status_code != 200 or len(r.content) < 1024:
+            raise RuntimeError(f"فشل إنشاء صورة المشهد رقم {i + 1}.")
+        with open(ip, "wb") as image_file:
+            image_file.write(r.content)
         vf = "scale=1024:1024,zoompan=z='min(zoom+0.0015,1.15)':d=75:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1024x1024"
         subprocess.run([FFMPEG, "-y", "-i", ip, "-vf", vf, "-t", "2.5", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", cp], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         clips.append(cp)
     lf = os.path.join("static", "outputs", f"tmp_l_{ts}.txt")
     temps.append(lf)
-    open(lf, "w").writelines([f"file '{os.path.abspath(c)}'\n" for c in clips])
+    with open(lf, "w", encoding="utf-8") as list_file:
+        list_file.writelines([f"file '{os.path.abspath(c)}'\\n" for c in clips])
     subprocess.run([FFMPEG, "-y", "-f", "concat", "-safe", "0", "-i", lf, "-i", aud, "-c:v", "copy", "-c:a", "aac", "-shortest", vpath], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for f in temps:
-        if os.path.exists(f): os.remove(f)
+    for path in temps:
+        if os.path.exists(path):
+            os.remove(path)
     return f"/static/outputs/{vname}"
 
 def _get_blogger_token():
