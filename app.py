@@ -433,8 +433,8 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
 def background_worker(job_id, full_msg, u, mems, hist, b64, mime):
     """Run a chat task and always persist a terminal state for the waiting UI."""
     db = None
-    update_task(job_id, "running", progress=5)
     try:
+        update_task(job_id, "running", progress=5)
         rp, media = __import__("agent_adk").chat_with_fallback(
             full_msg, run_agent, u, mems, hist, b64, mime
         )
