@@ -352,7 +352,7 @@ def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مص
                             return {"reply": text, "media": media}
                         last_error = "empty_reply"
                     except Exception as exc:
-                        last_error = f"{type(exc).__name__}: {str(exc)[:240]}"
+                        last_error = f"{type(exc).__name__}: {str(exc).replace(api_key, '[redacted]')[:240]}"
                         continue
         finally:
             if previous_google_key is None:
