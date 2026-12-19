@@ -1,3 +1,4 @@
+```python
 import os, re, json, base64, random, string, threading, requests, datetime, traceback
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
@@ -44,57 +45,94 @@ def send_notify(msg):
             print(f"Telegram notify error: {e}")
 
 
-def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old_text="", new_text=""):
+def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old_text="", new_text="", allow_delete=False):
     if not GITHUB_TOKEN:
         return "مفتاح GITHUB_TOKEN غير مضاف في Render."
+    safe_name = os.path.basename((filename or "").strip())
+    if not safe_name:
+        return "تم رفض الحفظ: اسم الملف غير صالح."
     host = ".".join(["api", "github", "com"])
-    u = f"https://{host}/repos/{REPO_NAME}/contents/{filename}"
+    u = f"https://{host}/repos/{REPO_NAME}/contents/{safe_name}"
     h = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     r = requests.get(u, headers=h, timeout=20).json()
     current_code = base64.b64decode(r["content"]).decode("utf-8", errors="ignore") if r.get("content") else ""
 
     if old_text:
         if not current_code or old_text not in current_code:
-            return f"تم رفض الحفظ: النص المراد استبداله غير مطابق في {filename}، اقرأ الملف أولاً."
+            return f"تم رفض الحفظ: النص المراد استبداله غير مطابق في {safe_name}، اقرأ الملف أولاً."
+        if current_code.count(old_text) > 1:
+            return f"تم رفض الحفظ لحماية {safe_name}: النص old_text مكرر أكثر من مرة، أرسل سياقاً أطول حتى يكون فريداً."
         final_code = current_code.replace(old_text, new_text, 1)
+        if not allow_delete and len(final_code) < len(current_code):
+            return f"تم رفض الحفظ لحماية {safe_name}: التعديل يقلّص حجم الملف ({len(current_code)} -> {len(final_code)} حرف). الحذف ممنوع بدون موافقة."
     else:
+        if current_code:
+            return f"تم رفض الحفظ لحماية {safe_name}: ممنوع استبدال ملف موجود بالكامل. استخدم old_text و new_text للتعديل الجزئي الآمن."
         if not new_content or not new_content.strip():
-            return f"تم رفض الحفظ: المحتوى الجديد لملف {filename} فارغ."
-        if current_code and len(new_content) < len(current_code) * 0.60 and filename in ("app.py", "tools.py", "ui.py"):
-            return f"تم رفض الحفظ لحماية {filename}: المحتوى الجديد أقصر من 60% من الملف الأصلي؛ استخدم old_text و new_text للتعديل الجزئي الآمن."
+            return f"تم رفض الحفظ: المحتوى الجديد لملف {safe_name} فارغ."
         final_code = new_content
 
-    if filename == "ui.py":
+    if safe_name == "ui.py":
         if not final_code.startswith('HTML_UI = r"""') or not final_code.strip().endswith('</html>"""') or len(final_code) < 4000:
             return "تم رفض الحفظ لحماية الواجهة من التلف"
 
-    if filename == "app.py":
-        required_markers = ["app = Flask(", "def run_agent(", "@app.route(\"/chat\"", "def github_self_edit("]
+    if safe_name == "app.py":
+        required_markers = ["app = Flask(", "def run_agent(", "@app.route(\"/chat\"", "def github_self_edit(", "/phone/poll", "/telegram_webhook"]
         missing = [m for m in required_markers if m not in final_code]
         if missing or len(final_code) < 4000:
             return f"تم رفض الحفظ لحماية app.py من التلف (عناصر أساسية مفقودة: {missing}). استخدم old_text/new_text."
 
-    if filename == "tools.py":
-        required_tools = ["def read_pdf(", "def read_url(", "def web_search(", "def blogger_manager(", "def gsc_inspector("]
+    if safe_name == "tools.py":
+        required_tools = ["def read_pdf(", "def read_url(", "def web_search(", "def blogger_manager(", "def gsc_inspector(", "def make_image("]
         missing = [m for m in required_tools if m not in final_code]
         if missing:
             return f"تم رفض الحفظ لحماية tools.py من فقدان الدوال الأساسية: {missing}"
 
-    if filename == "pro_seo.py":
+    if safe_name == "pro_seo.py":
         if "def pro_publish_article(" not in final_code:
             return "تم رفض الحفظ لحماية pro_seo.py: الدالة الأساسية pro_publish_article مفقودة."
 
-    if filename.endswith(".py"):
+    if safe_name == "agent_adk.py":
+        required_adk = ["import netrc", "ALL_ADK_TOOLS", "def run_adk_chat(", "def chat_with_fallback("]
+        missing = [m for m in required_adk if m not in final_code]
+        if missing:
+            return f"تم رفض الحفظ لحماية agent_adk.py من فقدان عناصر أساسية: {missing}"
+
+    if safe_name == "mcp_client.py":
+        required_mcp = ["def mcp_list_tools(", "def mcp_call_tool(", "def mcp_registry_search(", "def mcp_tools_test("]
+        missing = [m for m in required_mcp if m not in final_code]
+        if missing:
+            return f"تم رفض الحفظ لحماية mcp_client.py من فقدان دوال أساسية: {missing}"
+
+    if safe_name.endswith(".py"):
         try:
-            compile(final_code, filename, "exec")
+            compile(final_code, safe_name, "exec")
         except Exception as e:
             return f"تم رفض الحفظ لوجود خطأ برمجي (Syntax Error): {e}"
+
+    # Automatic backup in backups/ before modifying an existing file
+    backup_note = ""
+    if current_code and r.get("sha"):
+        ts = get_yemen_dt().strftime("%Y%m%d_%H%M%S")
+        backup_path = f"backups/{safe_name}_{ts}.bak"
+        backup_url = f"https://{host}/repos/{REPO_NAME}/contents/{backup_path}"
+        backup_payload = {
+            "message": f"Backup before AI edit: {safe_name}",
+            "content": base64.b64encode(current_code.encode("utf-8")).decode(),
+        }
+        try:
+            b_res = requests.put(backup_url, headers=h, json=backup_payload, timeout=20)
+            if b_res.status_code not in (200, 201):
+                return f"تم رفض الحفظ: فشل إنشاء النسخة الاحتياطية في {backup_path} ({b_res.status_code})."
+            backup_note = f" (نسخة احتياطية: {backup_path})"
+        except Exception as e:
+            return f"تم رفض الحفظ: تعذر إنشاء النسخة الاحتياطية قبل التعديل: {e}"
 
     payload = {"message": commit_msg, "content": base64.b64encode(final_code.encode("utf-8")).decode()}
     if r.get("sha"):
         payload["sha"] = r["sha"]
     res = requests.put(u, headers=h, json=payload, timeout=25)
-    return f"تم تطوير {filename} وحفظه في GitHub بنجاح بعد اجتياز جميع فحوصات الأمان ✅" if res.status_code in (200, 201) else f"فشل: {res.text[:120]}"
+    return f"تم تطوير {safe_name} وحفظه في GitHub بنجاح بعد اجتياز جميع فحوصات الأمان ✅{backup_note}" if res.status_code in (200, 201) else f"فشل: {res.text[:120]}"
 
 
 def sanitize_and_enrich_article(title, html_content, image_url="", strict_len=True):
@@ -181,7 +219,7 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
 
 قاعدة صارمة جداً لإلزامية تصميم الصور وعرضها:
 1. عندما يطلب مصطفى تصميم أو رسم أو إنشاء أو تخيل أي صورة بأي صيغة (مثل: صمم، ارسم، صورة لـ، اعمل صورة)، يجب عليك فوراً استدعاء أداة image_studio_bot بوصف إنجليزي دقيق ومفصل وعالي الجودة دون اعتذار أو مقدمات.
-2. قاعدة صارمة للغاية: عند استدعاء أداة image_studio_bot، لا تكتب رابط الصورة أو كود `[...]` في ردك النصي أبداً تحت أي ظرف؛ لأن النظام يعرض الصورة تلقائياً في المحادثة، واكتفِ بالتعليق النصي المناسب فقط.
+2. قاعدة صارمة للغاية: عند استدعاء أداة image_studio_bot، لا تكتب رابط الصورة أو كود `![صورة](...)` في ردك النصي أبداً تحت أي ظرف؛ لأن النظام يعرض الصورة تلقائياً في المحادثة، واكتفِ بالتعليق النصي المناسب فقط.
 
 دستور العمل والفحص الشامل والإصلاح الآلي للمدونة وهندسة مقالات مصطفى الاحترافية لعام 2026:
 1. الفحص الشامل للمدونة: عند طلب فحص المدونة، استدعِ blogger_manager_bot(action="list") و url_reader_bot("https://mustafa-guides.blogspot.com") و gsc_inspector(action="analytics") لفحص جميع المقالات والصفحات والروابط، وقدّم تقريراً منظماً.
@@ -474,6 +512,8 @@ def chat():
     return jsonify({"reply": rp, "audio": audio_url, "image": media.get("image"), "video": media.get("video")})
 
 
+
+
 def _tg_process_and_reply(chat_id, text):
     token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
     if not token:
@@ -598,3 +638,4 @@ def adk_chat_check():
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
+```
