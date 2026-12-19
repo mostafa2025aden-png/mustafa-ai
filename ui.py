@@ -138,7 +138,7 @@ const chatBox=document.getElementById('chat');
 chatBox.scrollTop=chatBox.scrollHeight;
 function autoGrow(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,120)+'px';}
 function setPrompt(t){const i=document.getElementById('msgInput');i.value=t;autoGrow(i);i.focus();}
-function sidePrompt(t){toggleSide();setPrompt(t);}
+async function sidePrompt(t){toggleSide();setPrompt(t);await sendMsg();}
 function toggleSide(){document.getElementById('sidebar').classList.toggle('open');document.getElementById('overlay').classList.toggle('open');}
 async function checkSystemHealth(){
   toggleSide();
