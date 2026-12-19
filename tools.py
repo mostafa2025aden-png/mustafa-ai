@@ -1,6 +1,6 @@
 import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64, json as _json
 from pypdf import PdfReader
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, features as _pil_features
 import arabic_reshaper
 from bidi.algorithm import get_display
 
@@ -210,11 +210,32 @@ def _get_arabic_font(size=46):
     return ImageFont.load_default()
 
 
-def _ar_text(text):
+def _has_raqm():
     try:
-        return get_display(arabic_reshaper.reshape(str(text)))
+        return bool(_pil_features.check("raqm"))
     except Exception:
-        return str(text)
+        return False
+
+
+def _ar_text(text):
+    s = str(text)
+    if _has_raqm():
+        return s
+    try:
+        return get_display(arabic_reshaper.reshape(s))
+    except Exception:
+        return s
+
+
+def _draw_ar(draw, xy, text, font, fill):
+    shaped = _ar_text(text)
+    if _has_raqm():
+        try:
+            draw.text(xy, shaped, font=font, fill=fill, direction="rtl")
+            return
+        except Exception:
+            pass
+    draw.text(xy, shaped, font=font, fill=fill)
 
 
 def _wrap_ar_lines(draw, text, font, max_width, max_lines=4):
@@ -225,7 +246,7 @@ def _wrap_ar_lines(draw, text, font, max_width, max_lines=4):
     cur = words[0]
     for w in words[1:]:
         test = f"{cur} {w}"
-        bbox = draw.textbbox((0, 0), _ar_text(test), font=font)
+        bbox = draw.textbbox((0, 0), _ar_text(test), font=font, direction="rtl") if _has_raqm() else draw.textbbox((0, 0), _ar_text(test), font=font)
         if (bbox[2] - bbox[0]) <= max_width:
             cur = test
         else:
@@ -244,6 +265,7 @@ def _wrap_ar_lines(draw, text, font, max_width, max_lines=4):
 def _apply_arabic_card(img_bytes, overlay_text, target_w=1200, target_h=675):
     try:
         base = Image.open(io.BytesIO(img_bytes)).convert("RGBA")
+        # Crop/fit nicely to 16:9 target size without distortion
         bw, bh = base.size
         target_ratio = target_w / target_h
         cur_ratio = bw / bh
@@ -257,13 +279,15 @@ def _apply_arabic_card(img_bytes, overlay_text, target_w=1200, target_h=675):
             base = base.crop((0, top, bw, top + new_h))
         base = base.resize((target_w, target_h), Image.LANCZOS)
 
+        # Smooth dark navy gradient scrim on the right side for crisp Arabic text
         overlay = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
         odraw = ImageDraw.Draw(overlay)
-        fade_start = int(target_w * 0.25)
+        fade_start = int(target_w * 0.18)
         for x in range(fade_start, target_w):
             t = (x - fade_start) / max(1, (target_w - fade_start))
-            alpha = int(min(238, (t ** 1.35) * 245))
-            odraw.line([(x, 0), (x, target_h)], fill=(6, 20, 44, alpha))
+            alpha = int(min(248, (t ** 1.15) * 255))
+            odraw.line([(x, 0), (x, target_h)], fill=(5, 16, 38, alpha))
+        # Soft top & bottom vignette
         for y in range(60):
             a = int((1 - y / 60) * 90)
             odraw.line([(0, y), (target_w, y)], fill=(4, 12, 28, a))
@@ -272,22 +296,25 @@ def _apply_arabic_card(img_bytes, overlay_text, target_w=1200, target_h=675):
         composed = Image.alpha_composite(base, overlay)
         draw = ImageDraw.Draw(composed)
 
+        # Right accent bar + subtle frame
         draw.rounded_rectangle([18, 18, target_w - 18, target_h - 18], radius=24, outline=(56, 189, 248, 110), width=2)
         draw.rounded_rectangle([target_w - 34, 86, target_w - 26, target_h - 86], radius=4, fill=(34, 211, 238, 230))
 
         right_x = target_w - 64
         max_text_w = int(target_w * 0.56)
 
+        # Top badge pill
         badge_font = _get_arabic_font(24)
         badge_txt = _ar_text("مدونة مصطفى  •  2026")
-        bb = draw.textbbox((0, 0), badge_txt, font=badge_font)
+        bb = draw.textbbox((0, 0), badge_txt, font=badge_font, direction="rtl") if _has_raqm() else draw.textbbox((0, 0), badge_txt, font=badge_font)
         b_w = (bb[2] - bb[0]) + 40
         b_h = (bb[3] - bb[1]) + 20
         bx2, by1 = right_x, 86
         bx1, by2 = bx2 - b_w, by1 + b_h
         draw.rounded_rectangle([bx1, by1, bx2, by2], radius=20, fill=(14, 116, 144, 215), outline=(56, 189, 248, 200), width=2)
-        draw.text((bx1 + 20, by1 + 7), badge_txt, font=badge_font, fill=(240, 249, 255, 255))
+        _draw_ar(draw, (bx1 + 20, by1 + 7), "مدونة مصطفى  •  2026", badge_font, (240, 249, 255, 255))
 
+        # Auto-sized headline
         clean_title = re.sub(r"\s+", " ", (overlay_text or "")).strip()[:95]
         font_size = 54 if len(clean_title) <= 32 else (46 if len(clean_title) <= 55 else 40)
         title_font = _get_arabic_font(font_size)
@@ -297,20 +324,22 @@ def _apply_arabic_card(img_bytes, overlay_text, target_w=1200, target_h=675):
 
         for idx, line in enumerate(lines):
             shaped = _ar_text(line)
-            lb = draw.textbbox((0, 0), shaped, font=title_font)
+            lb = draw.textbbox((0, 0), shaped, font=title_font, direction="rtl") if _has_raqm() else draw.textbbox((0, 0), shaped, font=title_font)
             lw = lb[2] - lb[0]
             lx = right_x - lw
             color = (56, 224, 195, 255) if (idx == 1 and len(lines) >= 2) else (255, 255, 255, 255)
-            draw.text((lx + 2, y + 3), shaped, font=title_font, fill=(0, 0, 0, 170))
-            draw.text((lx, y), shaped, font=title_font, fill=color)
+            # Soft shadow for readability
+            _draw_ar(draw, (lx + 2, y + 3), line, title_font, (0, 0, 0, 170))
+            _draw_ar(draw, (lx, y), line, title_font, color)
             y += line_h
 
+        # Footer line & caption
         foot_y = target_h - 110
         draw.line([(target_w - 64 - max_text_w, foot_y), (right_x, foot_y)], fill=(56, 189, 248, 120), width=2)
         foot_font = _get_arabic_font(22)
         foot_txt = _ar_text("شروحات تقنية  |  أمن وحماية  |  تحديثات مستمرة")
-        fb = draw.textbbox((0, 0), foot_txt, font=foot_font)
-        draw.text((right_x - (fb[2] - fb[0]), foot_y + 16), foot_txt, font=foot_font, fill=(203, 213, 225, 235))
+        fb = draw.textbbox((0, 0), foot_txt, font=foot_font, direction="rtl") if _has_raqm() else draw.textbbox((0, 0), foot_txt, font=foot_font)
+        _draw_ar(draw, (right_x - (fb[2] - fb[0]), foot_y + 16), "شروحات تقنية  |  أمن وحماية  |  تحديثات مستمرة", foot_font, (203, 213, 225, 235))
 
         out = io.BytesIO()
         composed.convert("RGB").save(out, format="JPEG", quality=92, optimize=True)
@@ -393,7 +422,15 @@ def make_image(prompt, overlay_text="", width=1200, height=675):
                 direct_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model={model}&nologo=true&seed={ts}"
                 r = requests.get(direct_url, headers=H, timeout=30)
                 if r.status_code == 200 and len(r.content) > 15 * 1024:
-                    img_bytes = r.content
+                    try:
+                        _im = Image.open(io.BytesIO(r.content)).convert("RGB")
+                        _w, _h = _im.size
+                        _im = _im.crop((0, 0, _w, int(_h * 0.92)))
+                        _buf = io.BytesIO()
+                        _im.save(_buf, format="JPEG", quality=92)
+                        img_bytes = _buf.getvalue()
+                    except Exception:
+                        img_bytes = r.content
                     break
             except Exception:
                 continue
