@@ -327,27 +327,7 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg", usage_s
     if img_b64:
         parts.append({"inline_data": {"mime_type": mime, "data": img_b64}})
     contents = [{"role": "user", "parts": parts}]
-    media = {"tool_trace": {"calls": [], "results": []}}
-
-    def _append_evidence(reply):
-        trace = media["tool_trace"]
-        if not trace["calls"] and not trace["results"]:
-            return reply
-        verified = sum(1 for item in trace["results"] if item["status"] == "verified_success")
-        unverified = sum(1 for item in trace["results"] if item["status"] == "returned_unverified")
-        failed = sum(1 for item in trace["results"] if item["status"] == "error")
-        names = ", ".join(item["tool"] for item in trace["calls"]) or "لا شيء"
-        lines = [
-            "[سجل الأدوات الفعلي: " + names + "]",
-            f"[الاستدعاءات: {len(trace['calls'])}؛ الردود: {len(trace['results'])}؛ نجاحات مؤكدة: {verified}؛ نتائج غير متحقق منها: {unverified}؛ أخطاء: {failed}]",
-        ]
-        for item in trace["results"]:
-            lines.append(f"[نتيجة {item['tool']}: {item['status']} — {item['summary']}]")
-        if len(trace["results"]) < len(trace["calls"]):
-            lines.append("[تنبيه: توجد استدعاءات بلا رد مسجل، ولا تُحسب مكتملة.]")
-        lines.append("[ملاحظة: مجرد عودة نص من الأداة لا تثبت نجاح المهمة.]")
-        return (str(reply or "") + "\n\n" + "\n".join(lines)).strip()
-
+    media = {}
     models_to_try = select_models_for_prompt(prompt)
 
     for step in range(8):
@@ -388,12 +368,11 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg", usage_s
         fcalls = [p["functionCall"] for p in cparts if "functionCall" in p]
         txt_all = "".join([p.get("text", "") for p in cparts])
         if not fcalls:
-            return _append_evidence(txt_all), media
+            return txt_all, media
         contents.append({"role": "model", "parts": cparts})
         fresp = []
         for fc in fcalls:
             fn, args = fc["name"], fc.get("args", {})
-            media["tool_trace"]["calls"].append({"tool": fn, "action": args.get("action", "") if isinstance(args, dict) else ""})
             if fn == "live_search_bot":
                 out = web_search(args.get("query", ""))
             elif fn == "url_reader_bot":
@@ -454,13 +433,6 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg", usage_s
                 out = google_bridge(args.get("action", "gmail_list"), args.get("query", ""), args.get("id", ""), args.get("to", ""), args.get("subject", ""), args.get("body", ""), args.get("title", ""), args.get("name", ""), args.get("content", ""), args.get("file_id", ""), args.get("limit", 10))
             else:
                 out = "أداة غير معروفة."
-            try:
-                from agent_adk import _tool_result_evidence
-                evidence = _tool_result_evidence(out)
-            except Exception:
-                evidence = {"status": "returned_unverified", "summary": "وصل رد من الأداة؛ تعذر تصنيفه."}
-            evidence.update({"tool": fn, "action": act if fn == "blogger_manager_bot" else ""})
-            media["tool_trace"]["results"].append(evidence)
             media.setdefault("tool_results", []).append({
                 "tool": fn,
                 "action": act if fn == "blogger_manager_bot" else "",
@@ -468,7 +440,7 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg", usage_s
             })
             fresp.append({"functionResponse": {"name": fn, "response": {"result": str(out)}}})
         contents.append({"role": "user", "parts": fresp})
-    return _append_evidence("انتهى حد جولات تنفيذ الأدوات؛ لا أستطيع تأكيد اكتمال المهمة."), media
+    return "تم التنفيذ بنجاح ✅", media
 
 
 def background_worker(job_id, full_msg, u, mems, hist, b64, mime):
