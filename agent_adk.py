@@ -328,7 +328,15 @@ def _tool_result_evidence(response):
         summary = f"قائمة بيانات؛ العناصر: {len(payload)}."
     else:
         summary = f"نص مستلم؛ الطول: {len(str(payload))} حرفاً."
-    if explicit_success:
+    candidate_text = str(candidate) if isinstance(payload, dict) else str(payload)
+    failure_markers = (
+        "error:", "exception:", "تعذر", "فشل", "مرفوض", "تم رفض",
+        "غير متاح", "لم يتمكن", "لم أتمكن",
+    )
+    if any(marker in candidate_text.lower() for marker in failure_markers):
+        status = "error"
+        summary = "أعادت الأداة رسالة تدل على فشل."
+    elif explicit_success:
         status = "verified_success"
         summary = "إشارة نجاح صريحة من بنية الأداة."
     else:
