@@ -968,7 +968,7 @@ def analyze_blogger_posts(posts):
             issues["عنوان مفقود"].append(display)
         elif len(title) < 25 or len(title) > 70:
             issues["عنوان قصير أو طويل"].append(display)
-        normalized = re.sub(r"\\s+", " ", title).casefold()
+        normalized = re.sub(r"\s+", " ", title).casefold()
         if normalized:
             titles.setdefault(normalized, []).append(display)
         parser = _BlogAuditHTMLParser()
@@ -977,7 +977,7 @@ def analyze_blogger_posts(posts):
             parser.close()
         except Exception:
             pass
-        words = len(re.findall(r"\\w+", " ".join(parser.parts), flags=re.UNICODE))
+        words = len(re.findall(r"\w+", " ".join(parser.parts), flags=re.UNICODE))
         total_words += words
         if words < 300:
             issues["محتوى أقل من 300 كلمة"].append(f"{display} ({words} كلمة)")
@@ -1013,7 +1013,7 @@ def format_blogger_audit_report(posts):
         if len(affected) > 12:
             lines.append(f"  • وملاحظات أخرى: {len(affected) - 12}")
     lines.append("لم يتم تعديل أو نشر أي مقال.")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def blogger_audit():
