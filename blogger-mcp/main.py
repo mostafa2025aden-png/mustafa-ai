@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from fastmcp import FastMCP
-from google.auth.transport.requests import Request
+from google.auth.transport.requests import AuthorizedSession, Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
@@ -22,7 +22,7 @@ from starlette.requests import Request as StarletteRequest
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.routing import Mount, Route
 
-SCOPES = ["https://www.googleapis.com/auth/blogger"]
+SCOPES = ["https://www.googleapis.com/auth/blogger", "https://www.googleapis.com/auth/webmasters"]
 GOOGLE_AUTH_URI = "https://accounts.google.com/o/oauth2/auth"
 GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
 REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "").strip()
@@ -61,6 +61,47 @@ def _blog_id(blog_id: str | None = None) -> str:
     if not value:
         raise ValueError("BLOG_ID is not configured and no blog_id was supplied.")
     return value
+
+
+@mcp.tool
+def api_request(
+    api: str,
+    method: str,
+    path: str,
+    query: dict[str, Any] | None = None,
+    body: dict[str, Any] | list[Any] | None = None,
+) -> dict[str, Any]:
+    """Call an official Blogger API v3 or Search Console API v3 endpoint using the connected Google account. api must be blogger or search_console; method must be GET, POST, PUT, or DELETE; path must be a relative API path under the selected API prefix. Returns the HTTP status and parsed response body. Search Console access requires Google reauthorization with the webmasters scope."""
+    api_key = api.strip().lower()
+    method_key = method.strip().upper()
+    if api_key == "blogger":
+        base = "https://blogger.googleapis.com"
+        prefix = "/blogger/v3/"
+    elif api_key in {"search_console", "search-console", "searchconsole"}:
+        base = "https://www.googleapis.com"
+        prefix = "/webmasters/v3/"
+    else:
+        raise ValueError("api must be 'blogger' or 'search_console'.")
+    if method_key not in {"GET", "POST", "PUT", "DELETE"}:
+        raise ValueError("method must be GET, POST, PUT, or DELETE.")
+    if not isinstance(path, str) or not path.startswith(prefix) or path.startswith("//") or "?" in path or "#" in path:
+        raise ValueError(f"path must begin with {prefix}.")
+    if ".." in path.split("/") or "\\" in path or any(ord(ch) < 32 for ch in path):
+        raise ValueError("path contains invalid path segments or characters.")
+    if query is not None and not isinstance(query, dict):
+        raise ValueError("query must be an object.")
+    if body is not None and not isinstance(body, (dict, list)):
+        raise ValueError("body must be a JSON object or array.")
+    session = AuthorizedSession(_credentials())
+    response = session.request(
+        method_key, base + path, params=query or {},
+        json=body if method_key in {"POST", "PUT"} else None, timeout=45,
+    )
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = response.text
+    return {"status_code": response.status_code, "body": payload}
 
 
 @mcp.tool
