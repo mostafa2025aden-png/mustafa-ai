@@ -535,9 +535,25 @@ def quick_action():
             reply = "تقرير فحص المدونة الفعلي\n\n**قائمة المقالات:**\n" + posts + "\n\n**قراءة الصفحة الرئيسية:**\n" + homepage + "\n\n**تحليلات Search Console:**\n" + analytics
         elif action == "image":
             image_url = make_image(query or "Professional high-detail technology editorial illustration, no people, no text, cinematic lighting, 16:9")
-            ok = bool(image_url) and not str(image_url).startswith("تعذر")
-            record("image_studio_bot", image_url, ok)
-            reply = "تم إنشاء الصورة وعرضها." if ok else "فشل توليد الصورة. لم يتم إنشاء ملف صورة."
+            ok = False
+            if image_url and str(image_url).startswith("/static/outputs/"):
+                local_path = os.path.join("static", "outputs", os.path.basename(image_url))
+                ok = os.path.isfile(local_path) and os.path.getsize(local_path) > 10 * 1024
+            elif image_url and str(image_url).startswith("https://"):
+                try:
+                    verify = requests.get(image_url, timeout=25, headers={"User-Agent": "Mozilla/5.0"})
+                    content_type = (verify.headers.get("Content-Type") or "").lower()
+                    if verify.status_code == 200 and content_type.startswith("image/") and len(verify.content) > 10 * 1024:
+                        os.makedirs("static/outputs", exist_ok=True)
+                        verified_name = f"verified_image_{int(time.time())}.jpg"
+                        with open(os.path.join("static", "outputs", verified_name), "wb") as image_file:
+                            image_file.write(verify.content)
+                        image_url = f"/static/outputs/{verified_name}"
+                        ok = True
+                except Exception:
+                    ok = False
+            record("image_studio_bot", image_url if ok else "لم يُتحقق من وجود ملف صورة صالح.", ok)
+            reply = "تم إنشاء الصورة والتحقق من ملفها الفعلي." if ok else "فشل التحقق من الصورة: لم يصل ملف صورة صالح، لذلك لن أعرضها كنجاح."
             return jsonify({"ok": ok, "reply": reply, "tools": results, "image": image_url if ok else ""}), (200 if ok else 502)
         else:
             return jsonify({"ok": False, "reply": "إجراء غير معروف أو غير مسموح.", "tools": []}), 400
