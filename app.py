@@ -771,7 +771,6 @@ def task_status(job_id):
         "video": murl if mtype == "video" else "",
     })
 
-@app.route("/chat", methods=["POST"])
 def _process_uploaded_image(upload):
     """Decode, constrain, and re-encode an uploaded image before storage or model use."""
     import io
@@ -813,6 +812,7 @@ def _process_uploaded_image(upload):
         return None, "", "", "تعذر قراءة الصورة؛ قد يكون الملف تالفاً أو غير صالح."
 
 
+@app.route("/chat", methods=["POST"])
 def chat():
     if not session.get("is_owner"):
         return jsonify({"reply": "غير مصرح: يرجى تسجيل الدخول أولاً."}), 401
