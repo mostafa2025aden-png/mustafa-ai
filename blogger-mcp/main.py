@@ -134,13 +134,9 @@ def update_post(post_id: str, title: str | None = None, content: str | None = No
 
 
 
-# Minimal MCP-compatible OAuth 2.1 authorization server.
-# Authorization codes and dynamic client registrations are process-local; clients
-# can re-register after a service restart. Access tokens are stateless HMAC JWTs.
-_OAUTH_CLIENTS: dict[str, dict[str, Any]] = {}
-_OAUTH_CODES: dict[str, dict[str, Any]] = {}
-_OAUTH_LOGINS: dict[str, dict[str, Any]] = {}
-_OAUTH_ISSUER = ""
+# Minimal stateless MCP-compatible OAuth 2.1 authorization server.
+# Client registrations, login transactions, and authorization codes are signed
+# with MCP_SECRET and carry their own expiry; no process-local OAuth state is used.
 _OAUTH_ACCESS_TTL = 3600
 _OAUTH_CODE_TTL = 300
 _OAUTH_LOGIN_TTL = 300
@@ -165,6 +161,40 @@ def _oauth_resource(request: StarletteRequest) -> str:
 def _oauth_signing_key() -> bytes:
     _require_env("MCP_SECRET")
     return hashlib.sha256(("mustafa-blogger-mcp-oauth-v1:" + os.environ["MCP_SECRET"]).encode()).digest()
+
+
+def _signed_payload_encode(payload: dict[str, Any], purpose: str) -> str:
+    body = _b64u(json.dumps({"purpose": purpose, **payload}, separators=(",", ":"), sort_keys=True).encode())
+    signature = hmac.new(_oauth_signing_key(), (purpose + "." + body).encode(), hashlib.sha256).digest()
+    return body + "." + _b64u(signature)
+
+
+def _signed_payload_decode(value: str, purpose: str) -> dict[str, Any] | None:
+    try:
+        body, signature = value.split(".", 1)
+        expected = hmac.new(_oauth_signing_key(), (purpose + "." + body).encode(), hashlib.sha256).digest()
+        if not hmac.compare_digest(_unb64u(signature), expected):
+            return None
+        payload = json.loads(_unb64u(body))
+        if not isinstance(payload, dict) or payload.get("purpose") != purpose:
+            return None
+        if not isinstance(payload.get("exp"), int) or payload["exp"] <= int(time.time()):
+            return None
+        return payload
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+        return None
+
+
+def _client_from_id(client_id: str) -> dict[str, Any] | None:
+    client = _signed_payload_decode(client_id, "oauth-client")
+    if not client:
+        return None
+    redirects = client.get("redirect_uris")
+    if not isinstance(redirects, list) or not redirects:
+        return None
+    if any(not isinstance(uri, str) or not _valid_redirect_uri(uri) for uri in redirects):
+        return None
+    return client
 
 
 def _jwt_encode(claims: dict[str, Any]) -> str:
@@ -203,9 +233,14 @@ def _jwt_decode(token: str, issuer: str, audience: str) -> dict[str, Any] | None
 def _valid_redirect_uri(uri: str) -> bool:
     try:
         parsed = urlsplit(uri)
-        if parsed.scheme == "https" and parsed.hostname:
-            return True
-        return parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+        host = (parsed.hostname or "").lower()
+        return (
+            parsed.scheme == "https"
+            and (host == "chatgpt.com" or host.endswith(".chatgpt.com"))
+            and parsed.username is None
+            and parsed.password is None
+            and not parsed.fragment
+        )
     except ValueError:
         return False
 
@@ -216,7 +251,6 @@ def _oauth_error(error: str, description: str, status: int = 400) -> JSONRespons
         status_code=status,
         headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
     )
-
 
 async def oauth_protected_resource(request: StarletteRequest):
     base = _oauth_base(request)
@@ -256,19 +290,23 @@ async def oauth_register(request: StarletteRequest):
     if not isinstance(redirects, list) or not redirects or any(
         not isinstance(uri, str) or not _valid_redirect_uri(uri) for uri in redirects
     ):
-        return _oauth_error("invalid_redirect_uri", "redirect_uris must contain HTTPS URLs or localhost HTTP URLs.")
-    client_id = secrets.token_urlsafe(24)
-    client = {
+        return _oauth_error("invalid_redirect_uri", "redirect_uris must be HTTPS URLs on chatgpt.com.")
+    now = int(time.time())
+    client_id = _signed_payload_encode({
+        "client_name": str(data.get("client_name") or "MCP Client")[:120],
+        "redirect_uris": redirects,
+        "iat": now,
+        "exp": now + 10 * 365 * 24 * 3600,
+    }, "oauth-client")
+    return JSONResponse({
         "client_id": client_id,
-        "client_id_issued_at": int(time.time()),
+        "client_id_issued_at": now,
         "client_name": str(data.get("client_name") or "MCP Client")[:120],
         "redirect_uris": redirects,
         "grant_types": ["authorization_code"],
         "response_types": ["code"],
         "token_endpoint_auth_method": "none",
-    }
-    _OAUTH_CLIENTS[client_id] = client
-    return JSONResponse(client, status_code=201, headers={"Cache-Control": "no-store"})
+    }, status_code=201, headers={"Cache-Control": "no-store"})
 
 
 async def oauth_authorize(request: StarletteRequest):
@@ -279,21 +317,21 @@ async def oauth_authorize(request: StarletteRequest):
     challenge = q.get("code_challenge", "")
     method = q.get("code_challenge_method", "")
     state = q.get("state", "")
-    client = _OAUTH_CLIENTS.get(client_id)
+    client = _client_from_id(client_id)
     if not client:
-        return _oauth_error("invalid_client", "The client_id is not registered.")
+        return _oauth_error("invalid_client", "The client_id signature is invalid or expired.")
     if redirect_uri not in client["redirect_uris"]:
-        return _oauth_error("invalid_request", "redirect_uri does not match the registered client URI.")
+        return _oauth_error("invalid_request", "redirect_uri does not match the signed client registration.")
     if response_type != "code" or method != "S256" or not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", challenge):
         return _oauth_error("invalid_request", "Authorization code flow with PKCE S256 is required.")
     resource = q.get("resource") or _oauth_resource(request)
     if resource != _oauth_resource(request):
         return _oauth_error("invalid_target", "The requested resource is not this MCP server.")
-    tx = secrets.token_urlsafe(32)
-    _OAUTH_LOGINS[tx] = {
+    tx = _signed_payload_encode({
         "client_id": client_id, "redirect_uri": redirect_uri, "challenge": challenge,
-        "state": state, "resource": resource, "scope": "blogger", "expires": int(time.time()) + _OAUTH_LOGIN_TTL,
-    }
+        "state": state, "resource": resource, "scope": "blogger",
+        "exp": int(time.time()) + _OAUTH_LOGIN_TTL,
+    }, "oauth-login")
     action = html.escape(_oauth_base(request) + "/oauth/authorize", quote=True)
     return HTMLResponse(
         "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -305,8 +343,8 @@ async def oauth_authorize(request: StarletteRequest):
         "<label for='secret'>MCP_SECRET</label><br>"
         "<input id='secret' name='secret' type='password' autocomplete='current-password' required "
         "style='box-sizing:border-box;width:100%;padding:12px;margin:10px 0'>"
-        "<button type='submit' style='padding:10px 18px'>متابعة</button></form></body></html>"
-    , headers={"Cache-Control": "no-store"})
+        "<button type='submit' style='padding:10px 18px'>متابعة</button></form></body></html>",
+        headers={"Cache-Control": "no-store"})
 
 
 async def oauth_authorize_submit(request: StarletteRequest):
@@ -315,10 +353,9 @@ async def oauth_authorize_submit(request: StarletteRequest):
         form = {key: values[-1] for key, values in parse_qs(raw, keep_blank_values=True).items()}
     except Exception:
         return _oauth_error("invalid_request", "Invalid form submission.")
-    tx = form.get("transaction", "")
+    record = _signed_payload_decode(form.get("transaction", ""), "oauth-login")
     secret = form.get("secret", "")
-    record = _OAUTH_LOGINS.pop(tx, None)
-    if not record or record["expires"] < int(time.time()):
+    if not record:
         return HTMLResponse("<h2>انتهت جلسة التفويض. أعد المحاولة من ChatGPT.</h2>", status_code=400)
     expected = os.getenv("MCP_SECRET", "")
     if not expected or not hmac.compare_digest(secret.encode(), expected.encode()):
@@ -326,8 +363,12 @@ async def oauth_authorize_submit(request: StarletteRequest):
             "<h2>كلمة السر غير صحيحة</h2><p>ارجع وأعد بدء التفويض.</p>",
             status_code=401, headers={"Cache-Control": "no-store"},
         )
-    code = secrets.token_urlsafe(32)
-    _OAUTH_CODES[code] = {**record, "expires": int(time.time()) + _OAUTH_CODE_TTL}
+    code = _signed_payload_encode({
+        "client_id": record["client_id"], "redirect_uri": record["redirect_uri"],
+        "challenge": record["challenge"], "state": record["state"],
+        "resource": record["resource"], "scope": record["scope"],
+        "exp": int(time.time()) + _OAUTH_CODE_TTL,
+    }, "oauth-code")
     separator = "&" if urlsplit(record["redirect_uri"]).query else "?"
     location = record["redirect_uri"] + separator + urlencode({"code": code, "state": record["state"], "iss": _oauth_base(request)})
     return RedirectResponse(location, status_code=302, headers={"Cache-Control": "no-store"})
@@ -341,10 +382,9 @@ async def oauth_token(request: StarletteRequest):
         return _oauth_error("invalid_request", "Invalid token request.")
     if form.get("grant_type") != "authorization_code":
         return _oauth_error("unsupported_grant_type", "Only authorization_code is supported.")
-    code = form.get("code", "")
-    record = _OAUTH_CODES.pop(code, None)
-    if not record or record["expires"] < int(time.time()):
-        return _oauth_error("invalid_grant", "The authorization code is invalid, expired, or already used.")
+    record = _signed_payload_decode(form.get("code", ""), "oauth-code")
+    if not record:
+        return _oauth_error("invalid_grant", "The authorization code is invalid or expired.")
     if form.get("client_id") != record["client_id"] or form.get("redirect_uri") != record["redirect_uri"]:
         return _oauth_error("invalid_grant", "client_id or redirect_uri does not match the authorization request.")
     verifier = form.get("code_verifier", "")
@@ -363,6 +403,8 @@ async def oauth_token(request: StarletteRequest):
         "access_token": token, "token_type": "Bearer", "expires_in": _OAUTH_ACCESS_TTL,
         "scope": record["scope"],
     }, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
+
+
 
 
 class BearerAuthMiddleware(BaseHTTPMiddleware):
