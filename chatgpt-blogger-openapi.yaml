@@ -1,0 +1,59 @@
+openapi: 3.1.0
+info:
+  title: Mustafa AI Blogger Bridge
+  version: 1.0.0
+  description: Secure, limited operations for the configured Blogger blog and Search Console.
+servers:
+  - url: https://mustafa-ai-7w7r.onrender.com
+paths:
+  /api/chatgpt/v1/status:
+    get:
+      operationId: getBridgeStatus
+      summary: Check bridge and Blogger configuration
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Bridge status
+  /api/chatgpt/v1/blogger:
+    post:
+      operationId: manageMustafaBlogger
+      summary: Read, audit, update, or publish Blogger posts and retrieve Search Console analytics
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [list, get, publish, update, audit, analytics]
+                post_id:
+                  type: string
+                title:
+                  type: string
+                content:
+                  type: string
+                labels:
+                  type: string
+      responses:
+        "200":
+          description: Operation completed
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+        "429":
+          description: Rate limited
+        "502":
+          description: Blogger or Search Console operation failed
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: API key
