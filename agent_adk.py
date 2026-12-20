@@ -41,22 +41,48 @@ def _yemen_time_str() -> str:
     return f"{now.strftime('%Y-%m-%d %I:%M %p')} ({days_ar.get(now.strftime('%A'), now.strftime('%A'))}) بتوقيت اليمن UTC+3"
 
 
+def _tool_envelope(tool: str, success: bool, summary: str, result="") -> str:
+    """Return machine-readable execution evidence while preserving tool output for the agent."""
+    import json
+    return json.dumps({
+        "tool": tool,
+        "success": bool(success),
+        "status": "success" if success else "error",
+        "summary": str(summary)[:180],
+        "result": str(result)[:18000],
+    }, ensure_ascii=False)
+
+
+def _looks_like_tool_failure(value: str) -> bool:
+    text = str(value or "").strip().lower()
+    return (not text) or any(marker in text for marker in (
+        "error:", "exception:", "تعذر", "فشل", "مرفوض", "تم رفض",
+        "غير متاح", "لم يتمكن", "لم أتمكن", "خطأ:",
+    ))
+
+
 def search_web(query: str) -> str:
-    """Search the live internet for news, prices, weather, tech facts, or guides."""
+    """Search the live internet and return structured evidence with the results."""
     try:
         from tools import web_search
-        return str(web_search(query))
+        result = str(web_search(query))
+        success = not _looks_like_tool_failure(result) and len(result.strip()) >= 40
+        return _tool_envelope("search_web", success,
+            f"أعيدت نتائج بحث بطول {len(result)} حرفاً." if success else "لم تُعد الأداة نتائج بحث قابلة للاستخدام.", result)
     except Exception as e:
-        return f"error: {e}"
+        return _tool_envelope("search_web", False, "حدث استثناء أثناء البحث.", f"error: {e}")
 
 
 def open_url(url: str) -> str:
-    """Read and extract text content from any public web URL."""
+    """Read and extract text content from a public web URL with explicit execution evidence."""
     try:
         from tools import read_url
-        return str(read_url(url))
+        result = str(read_url(url))
+        success = not _looks_like_tool_failure(result) and len(result.strip()) >= 400
+        return _tool_envelope("open_url", success,
+            f"استُخرج {len(result)} حرفاً من الصفحة." if success else "لم يُستخرج محتوى كافٍ من الصفحة.", result)
     except Exception as e:
-        return f"error: {e}"
+        return _tool_envelope("open_url", False, "حدث استثناء أثناء فتح الرابط.", f"error: {e}")
 
 
 def generate_image(prompt: str, overlay_text: str = "") -> str:
@@ -86,12 +112,15 @@ def generate_video(script: str, prompt: str) -> str:
 
 
 def run_python_code(code: str) -> str:
-    """Execute safe Python code and return printed output."""
+    """Execute restricted Python and report whether execution returned without an error."""
     try:
         from tools import run_python
-        return str(run_python(code))
+        result = str(run_python(code))
+        success = not _looks_like_tool_failure(result)
+        return _tool_envelope("run_python_code", success,
+            f"انتهى التنفيذ وأعيدت نتيجة بطول {len(result)} حرفاً." if success else "أعاد منفذ Python خطأً.", result)
     except Exception as e:
-        return f"error: {e}"
+        return _tool_envelope("run_python_code", False, "حدث استثناء أثناء تنفيذ Python.", f"error: {e}")
 
 
 def save_memory_fact(fact: str) -> str:
@@ -134,24 +163,32 @@ def manage_blogger(action: str, title: str = "", content: str = "", labels: str 
 
 
 def inspect_seo(action: str = "analytics", page_url: str = "") -> str:
-    """Inspect Google Search Console for mustafa-guides.blogspot.com. action: inspect, sitemap, analytics."""
+    """Inspect Google Search Console and return explicit API-operation evidence."""
     try:
         from tools import gsc_inspector
-        return str(gsc_inspector(action, page_url))
+        result = str(gsc_inspector(action, page_url))
+        success = not _looks_like_tool_failure(result) and any(marker in result for marker in (
+            "تم إرسال خريطة الموقع بنجاح", "نتيجة فحص الرابط", "أبرز الكلمات المفتاحية",
+            "لا توجد بيانات أداء أو كلمات مفتاحية",
+        ))
+        return _tool_envelope("inspect_seo", success,
+            f"أعادت Search Console نتيجة لعملية {action}." if success else "لم تؤكد النتيجة نجاح عملية Search Console.", result)
     except Exception as e:
-        return f"error: {e}"
+        return _tool_envelope("inspect_seo", False, "حدث استثناء أثناء فحص SEO.", f"error: {e}")
 
 
 def read_project_file(filename: str) -> str:
-    """Read a source file from the running Mustafa AI project directory (e.g. app.py, tools.py, agent_adk.py, mcp_client.py)."""
+    """Read a source file and attach safe filename/size evidence."""
     try:
         safe = os.path.basename((filename or "").strip())
-        if not safe or not os.path.exists(safe):
-            return f"الملف غير موجود: {safe}"
+        if not safe or not os.path.isfile(safe):
+            return _tool_envelope("read_project_file", False, "الملف المطلوب غير موجود.", f"الملف غير موجود: {safe}")
         with open(safe, "r", encoding="utf-8") as f:
-            return f.read()[:18000]
+            content = f.read()[:18000]
+        return _tool_envelope("read_project_file", True,
+            f"قُرئ الملف {safe}: {len(content)} حرفاً و{content.count(chr(10)) + 1} سطراً.", content)
     except Exception as e:
-        return f"error: {e}"
+        return _tool_envelope("read_project_file", False, "تعذر قراءة الملف.", f"error: {e}")
 
 
 def edit_project_file(filename: str, old_text: str = "", new_text: str = "", content: str = "") -> str:
@@ -308,6 +345,16 @@ def _tool_result_evidence(response):
     if response is None:
         return {"status": "missing", "summary": "لم تصل نتيجة أداة."}
     payload = getattr(response, "response", response)
+    if isinstance(payload, str):
+        try:
+            import json
+            parsed = json.loads(payload)
+        except Exception:
+            parsed = None
+        if isinstance(parsed, dict) and parsed.get("tool") and parsed.get("status") in ("success", "error"):
+            if parsed.get("success") is True and parsed.get("status") == "success":
+                return {"status": "verified_success", "summary": str(parsed.get("summary") or "نجاح مؤكد من غلاف الأداة.")[:180]}
+            return {"status": "error", "summary": str(parsed.get("summary") or "أعادت الأداة فشلاً.")[:180]}
     explicit_success = False
     if isinstance(payload, dict):
         if any(payload.get(key) for key in ("error", "exception", "isError")):
