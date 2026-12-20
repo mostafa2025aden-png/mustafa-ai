@@ -373,7 +373,7 @@ class BearerAuthMiddleware(BaseHTTPMiddleware):
             issuer = _oauth_base(request)
             claims = _jwt_decode(token, issuer, _oauth_resource(request)) if token else None
             if not claims:
-                metadata = issuer + "/.well-known/oauth-protected-resource"
+                metadata = issuer + "/.well-known/oauth-protected-resource/mcp"
                 return JSONResponse(
                     {"error": "Unauthorized", "error_description": "A valid OAuth access token is required."},
                     status_code=401,
@@ -535,6 +535,7 @@ async def health(request: StarletteRequest):
 _mcp_app = mcp.http_app(path="/mcp")
 _mcp_app.add_middleware(BearerAuthMiddleware)
 app = Starlette(routes=[
+    Route("/.well-known/oauth-protected-resource/mcp", oauth_protected_resource, methods=["GET"]),
     Route("/.well-known/oauth-protected-resource", oauth_protected_resource, methods=["GET"]),
     Route("/.well-known/oauth-authorization-server", oauth_authorization_server, methods=["GET"]),
     Route("/oauth/register", oauth_register, methods=["POST"]),
