@@ -161,7 +161,7 @@ async function checkSystemHealth(){
   const b=appendBubble('ai','⏳ جاري فحص حالة النظام...');
   try{
     const r=await fetch('/health');const d=await r.json();
-    b.innerHTML=formatMD(`**🩺 تقرير فحص النظام (/health)**\n- الحالة: **${d.status}**\n- توقيت اليمن: **${d.time_yemen}**\n- مفتاح Gemini: ${d.gemini_key?'✅':'❌'}\n- مفتاح GitHub: ${d.github_token?'✅':'❌'}\n- معرف المدونة: ${d.blog_id?'✅':'❌'}\n- توكن بلوجر: ${d.blogger_refresh_token?'✅':'❌'}\n- Cloudflare AI للصور: ${d.cloudflare_ai?'✅ مفعّل':'⚪ غير مفعّل (يعمل بـ Gemini)'}`);
+    b.innerHTML=formatMD(`**🩺 تقرير فحص النظام (/health)**\n- الحالة: **${d.status}**\n- توقيت اليمن: **${d.time_yemen}**\n- مفتاح Gemini: ${d.gemini_key?'✅':'❌'}\n- مفتاح GitHub: ${d.github_token?'✅':'❌'}\n- معرف المدونة: ${d.blog_id?'✅':'❌'}\n- توكن بلوجر: ${d.blogger_refresh_token?'✅':'❌'}\n- Cloudflare AI للصور: ${d.cloudflare_ai?'✅ مفعّل':'⚪ غير مفعّل (يعمل بـ Gemini)'}\n- النموذج الاحتياطي المجاني OpenRouter: ${d.openrouter_free_key?'✅ المفتاح موجود':'⏳ بانتظار إضافة المفتاح'}`);
   }catch(e){b.textContent='⚠️ تعذر فحص /health الآن.';}
 }
 function showAttached(){

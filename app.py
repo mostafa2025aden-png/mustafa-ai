@@ -579,7 +579,8 @@ def health():
             "github_token": bool(GITHUB_TOKEN),
             "blog_id": bool((os.environ.get("BLOG_ID") or "").strip()),
             "blogger_refresh_token": bool((os.environ.get("BLOGGER_REFRESH_TOKEN") or "").strip()),
-            "cloudflare_ai": bool((os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip() and (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip())
+            "cloudflare_ai": bool((os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip() and (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip()),
+            "openrouter_free_key": bool((os.environ.get("OPENROUTER_API_KEY") or "").strip())
         })
     return jsonify(result)
 
