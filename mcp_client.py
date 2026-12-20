@@ -158,17 +158,39 @@ def mcp_list_tools(url: str) -> dict:
         return {"error": str(e)}
 
 
-def mcp_call_tool(url: str, tool_name: str, arguments_json: str = "{}") -> dict:
-    """Call a tool on a public HTTPS MCP server only. arguments_json is JSON."""
+def mcp_call_tool(url: str, tool_name: str, arguments_json: str = "{}", user_approved: bool = False) -> dict:
+    """Call a reviewed public MCP tool only after explicit user approval.
+
+    Discovery and metadata are untrusted. The caller must set user_approved=True
+    only when the user explicitly approved this exact external action.
+    """
+    if not user_approved:
+        return {"error": "تم إيقاف التنفيذ: يلزم الحصول على موافقة صريحة من المستخدم على هذا الإجراء الخارجي أولاً."}
     if not _is_public_https_url(url):
         return {"error": "رفض تنفيذ الأداة: يجب أن يكون خادم MCP عنوان HTTPS عاماً غير محلي."}
+    name = str(tool_name or "").strip()
+    if not name or len(name) > 128:
+        return {"error": "اسم أداة MCP غير صالح."}
     try:
         args = json.loads(arguments_json or "{}")
+        if not isinstance(args, dict):
+            return {"error": "مدخلات أداة MCP يجب أن تكون كائن JSON."}
+        if len(arguments_json or "") > 16000:
+            return {"error": "حجم مدخلات أداة MCP يتجاوز الحد الآمن (16KB)."}
         sid = _mcp_init(url, timeout=20)
+        listed_data, sid = _mcp_rpc(
+            url, "tools/list", {}, session_id=sid, req_id=2, timeout=20
+        )
+        listed_result = listed_data.get("result") or {}
+        available = listed_result.get("tools") if isinstance(listed_result, dict) else None
+        if not isinstance(available, list):
+            return {"error": "تعذر التحقق من قائمة أدوات الخادم؛ أُلغي التنفيذ."}
+        if not any(isinstance(item, dict) and item.get("name") == name for item in available):
+            return {"error": "الأداة المطلوبة غير موجودة في قائمة الأدوات الحالية لهذا الخادم؛ أُلغي التنفيذ."}
         data, _ = _mcp_rpc(
             url,
             "tools/call",
-            {"name": tool_name, "arguments": args},
+            {"name": name, "arguments": args},
             session_id=sid,
             req_id=3,
             timeout=30,
