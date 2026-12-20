@@ -89,7 +89,9 @@ class MCPResponseParsingTests(unittest.TestCase):
         init.assert_not_called()
 
     def test_mcp_tool_call_rejects_non_object_arguments_after_approval(self):
-        with patch.object(mcp_client, "_mcp_init") as init:
+        with patch.object(mcp_client, "_is_public_https_url", return_value=True), patch.object(
+            mcp_client, "_mcp_init"
+        ) as init:
             result = mcp_client.mcp_call_tool(
                 "https://remote.example/mcp", "search", "[]", user_approved=True
             )
