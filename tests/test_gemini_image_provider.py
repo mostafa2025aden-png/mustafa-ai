@@ -70,6 +70,12 @@ class GeminiImageProviderTests(unittest.TestCase):
         post = Mock(return_value=response)
         self.assertEqual(generate_gemini_image("prompt", ["key-a"], post=post), b"")
 
+
+    def test_paid_image_provider_is_opt_in_by_default(self):
+        source = ( __import__("pathlib").Path(__file__).resolve().parents[1] / "tools.py").read_text(encoding="utf-8")
+        self.assertIn("ENABLE_PAID_GEMINI_IMAGE_GENERATION", source)
+        self.assertIn("if not img_bytes and _paid_gemini_image_generation_enabled()", source)
+
     def test_no_keys_makes_no_provider_request(self):
         post = Mock()
         self.assertEqual(generate_gemini_image("prompt", [], post=post), b"")

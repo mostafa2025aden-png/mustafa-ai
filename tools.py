@@ -392,6 +392,13 @@ def _normalize_image_bytes(img_bytes):
         return b""
 
 
+def _paid_gemini_image_generation_enabled():
+    """Gemini image-generation models are pay-as-you-go; require explicit owner opt-in."""
+    return (os.environ.get("ENABLE_PAID_GEMINI_IMAGE_GENERATION") or "").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+
+
 def make_image(prompt, overlay_text="", width=1200, height=675):
     from gemini_keys import get_gemini_api_keys
     os.makedirs("static/outputs", exist_ok=True)
@@ -436,7 +443,7 @@ def make_image(prompt, overlay_text="", width=1200, height=675):
     if img_bytes:
         img_bytes = _normalize_image_bytes(img_bytes)
 
-    if not img_bytes:
+    if not img_bytes and _paid_gemini_image_generation_enabled():
         try:
             from gemini_image_provider import generate_gemini_image
             raw_image = generate_gemini_image(enhanced_prompt, get_gemini_api_keys())
