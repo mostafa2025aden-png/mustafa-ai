@@ -524,6 +524,37 @@ def background_autopost_task(mode_gold=False):
 
 
 
+def _quick_action_result_ok(tool_name, value):
+    """Use tool-specific evidence instead of treating arbitrary nonempty text as success."""
+    text = str(value or "").strip()
+    if not text:
+        return False
+    lowered = text.lower()
+    failure_markers = (
+        "error:", "exception:", "تعذر", "فشل", "خطأ:", "غير متاح",
+        "مفقود", "رفض", "لم يتمكن", "لم أتمكن",
+    )
+    if any(marker in lowered for marker in failure_markers):
+        return False
+    if tool_name == "live_search_bot":
+        return len(text) >= 40 and bool(re.search(r"https?://", text))
+    if tool_name == "url_reader_bot":
+        return len(text) >= 400
+    if tool_name.startswith("gsc_inspector"):
+        return any(marker in text for marker in (
+            "تم إرسال خريطة الموقع بنجاح",
+            "نتيجة فحص الرابط",
+            "أبرز الكلمات المفتاحية",
+            "لا توجد بيانات أداء أو كلمات مفتاحية",
+        ))
+    if tool_name == "blogger_audit:all_live_posts_read_only":
+        return (
+            "تقرير تدقيق Blogger للقراءة فقط" in text
+            and "عدد المقالات التي جرى جلبها وتحليل محتواها:" in text
+        )
+    return False
+
+
 @app.route("/quick_action", methods=["POST"])
 def quick_action():
     """Run a small, explicit set of owner-requested tools directly and report per-tool outcomes."""
@@ -537,8 +568,7 @@ def quick_action():
     def record(name, value, ok=None):
         value = str(value or "").strip()
         if ok is None:
-            bad = ("تعذر", "فشل", "خطأ:", "غير متاح", "مفقود", "رفض")
-            ok = bool(value) and not any(x in value[:180] for x in bad)
+            ok = _quick_action_result_ok(name, value)
         results.append({"tool": name, "status": "success" if ok else "failed", "result": value[:9000]})
         return value
 
