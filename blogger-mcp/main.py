@@ -8,7 +8,8 @@ import re
 import secrets
 import time
 from typing import Any
-from urllib.parse import parse_qs, urlencode, urlsplit
+from html.parser import HTMLParser
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from fastmcp import FastMCP
 from google.auth.transport.requests import AuthorizedSession, Request
@@ -172,6 +173,308 @@ def update_post(post_id: str, title: str | None = None, content: str | None = No
         raise ValueError("At least one of title, content, or labels must be supplied.")
     return _blogger().posts().patch(blogId=_blog_id(blog_id), postId=post_id, body=changes).execute()
 
+
+
+
+
+
+# Extended Blogger management tools. All content mutations use official Blogger API v3.
+def _all_posts(blog_id: str, max_posts: int = 2000) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    token = None
+    while len(items) < max_posts:
+        kwargs: dict[str, Any] = {"blogId": blog_id, "maxResults": min(500, max_posts - len(items)), "fetchBodies": True}
+        if token:
+            kwargs["pageToken"] = token
+        result = _blogger().posts().list(**kwargs).execute()
+        items.extend(result.get("items", []))
+        token = result.get("nextPageToken")
+        if not token:
+            break
+    return items[:max_posts]
+
+
+@mcp.tool
+def delete_post(post_id: str, blog_id: str | None = None) -> dict[str, Any]:
+    """Permanently delete a Blogger post using the official Blogger API."""
+    _blogger().posts().delete(blogId=_blog_id(blog_id), postId=post_id).execute()
+    return {"deleted": True, "post_id": post_id}
+
+
+@mcp.tool
+def schedule_post(post_id: str, publish_date: str, blog_id: str | None = None) -> dict[str, Any]:
+    """Schedule an existing Blogger draft using posts.publish with an RFC3339 future publishDate."""
+    if not post_id.strip() or not publish_date.strip():
+        raise ValueError("post_id and publish_date are required.")
+    return _blogger().posts().publish(
+        blogId=_blog_id(blog_id), postId=post_id, publishDate=publish_date
+    ).execute()
+
+
+@mcp.tool
+def upload_image(image_url: str, alt_text: str = "") -> dict[str, Any]:
+    """Blogger API v3 has no official media-upload endpoint. This helper does not upload bytes; it returns safe HTML to embed an image already hosted at a public HTTPS URL."""
+    parsed = urlsplit(image_url.strip())
+    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+        raise ValueError("image_url must be a public HTTPS URL.")
+    escaped_url = html.escape(image_url.strip(), quote=True)
+    escaped_alt = html.escape(alt_text, quote=True)
+    return {
+        "uploaded": False,
+        "supported": False,
+        "reason": "Blogger API v3 does not expose an image/media upload method.",
+        "alternative": "Upload the image to an image host you control, then embed its HTTPS URL in post HTML.",
+        "html": f'<img src="{escaped_url}" alt="{escaped_alt}" loading="lazy">',
+    }
+
+
+@mcp.tool
+def revert_to_draft(post_id: str, blog_id: str | None = None) -> dict[str, Any]:
+    """Revert a published or scheduled Blogger post to draft using the official posts.revert method."""
+    return _blogger().posts().revert(blogId=_blog_id(blog_id), postId=post_id).execute()
+
+
+@mcp.tool
+def list_pages(blog_id: str | None = None, max_results: int = 50) -> dict[str, Any]:
+    """List static pages in a Blogger blog."""
+    result = _blogger().pages().list(blogId=_blog_id(blog_id), maxResults=max_results).execute()
+    return {"items": result.get("items", []), "nextPageToken": result.get("nextPageToken")}
+
+
+@mcp.tool
+def create_page(title: str, content: str, blog_id: str | None = None) -> dict[str, Any]:
+    """Create a Blogger static page using pages.insert."""
+    if not title.strip() or not content.strip():
+        raise ValueError("title and content are required.")
+    return _blogger().pages().insert(
+        blogId=_blog_id(blog_id), body={"kind": "blogger#page", "title": title, "content": content}
+    ).execute()
+
+
+@mcp.tool
+def update_page(page_id: str, title: str | None = None, content: str | None = None,
+                blog_id: str | None = None) -> dict[str, Any]:
+    """Patch the title and/or content of a Blogger static page."""
+    changes: dict[str, Any] = {"kind": "blogger#page", "id": page_id}
+    if title is not None:
+        changes["title"] = title
+    if content is not None:
+        changes["content"] = content
+    if len(changes) == 2:
+        raise ValueError("Supply title and/or content.")
+    return _blogger().pages().patch(
+        blogId=_blog_id(blog_id), pageId=page_id, body=changes
+    ).execute()
+
+
+@mcp.tool
+def delete_page(page_id: str, blog_id: str | None = None) -> dict[str, Any]:
+    """Permanently delete a Blogger static page."""
+    _blogger().pages().delete(blogId=_blog_id(blog_id), pageId=page_id).execute()
+    return {"deleted": True, "page_id": page_id}
+
+
+@mcp.tool
+def list_comments(blog_id: str | None = None, post_id: str | None = None,
+                  max_results: int = 100, status: str | None = None) -> dict[str, Any]:
+    """List comments for one post, or across the whole blog when post_id is omitted."""
+    service = _blogger().comments()
+    kwargs: dict[str, Any] = {"blogId": _blog_id(blog_id), "maxResults": max_results}
+    if status:
+        kwargs["status"] = status
+    if post_id:
+        result = service.list(postId=post_id, **kwargs).execute()
+    else:
+        result = service.listByBlog(**kwargs).execute()
+    return {"items": result.get("items", []), "nextPageToken": result.get("nextPageToken")}
+
+
+@mcp.tool
+def approve_comment(post_id: str, comment_id: str, blog_id: str | None = None) -> dict[str, Any]:
+    """Approve a Blogger comment (official comments.approve endpoint)."""
+    return _blogger().comments().approve(
+        blogId=_blog_id(blog_id), postId=post_id, commentId=comment_id
+    ).execute()
+
+
+@mcp.tool
+def delete_comment(post_id: str, comment_id: str, blog_id: str | None = None) -> dict[str, Any]:
+    """Delete a Blogger comment by ID."""
+    _blogger().comments().delete(
+        blogId=_blog_id(blog_id), postId=post_id, commentId=comment_id
+    ).execute()
+    return {"deleted": True, "comment_id": comment_id}
+
+
+@mcp.tool
+def mark_spam(post_id: str, comment_id: str, blog_id: str | None = None) -> dict[str, Any]:
+    """Mark a Blogger comment as spam using the official comments.markAsSpam endpoint."""
+    return _blogger().comments().markAsSpam(
+        blogId=_blog_id(blog_id), postId=post_id, commentId=comment_id
+    ).execute()
+
+
+@mcp.tool
+def get_stats(blog_id: str | None = None, date_range: list[str] | None = None) -> dict[str, Any]:
+    """Get official Blogger page-view statistics. date_range accepts values such as all, 30days, or 7days."""
+    ranges = date_range or ["all"]
+    return _blogger().pageviews().get(blogId=_blog_id(blog_id), range=ranges).execute()
+
+
+@mcp.tool
+def request_indexing(url: str, site_url: str, language_code: str = "en-US") -> dict[str, Any]:
+    """The Search Console API cannot submit an individual URL for indexing. This performs the closest official API alternative: URL Inspection, which reports Google's indexed-state information but does NOT request indexing."""
+    if urlsplit(url).scheme not in {"http", "https"} or not urlsplit(url).netloc:
+        raise ValueError("url must be an absolute HTTP or HTTPS URL.")
+    if urlsplit(site_url).scheme not in {"http", "https"} or not urlsplit(site_url).netloc:
+        raise ValueError("site_url must be a Search Console property URL.")
+    session = AuthorizedSession(_credentials())
+    response = session.post(
+        "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect",
+        json={"inspectionUrl": url, "siteUrl": site_url, "languageCode": language_code},
+        timeout=45,
+    )
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = response.text
+    return {
+        "status_code": response.status_code,
+        "indexing_request_submitted": False,
+        "note": "URL Inspection checks the URL; it does not request indexing. Submit the site's sitemap or use Search Console UI > URL Inspection > Request indexing.",
+        "body": payload,
+    }
+
+
+@mcp.tool
+def get_post(post_id: str, blog_id: str | None = None) -> dict[str, Any]:
+    """Get one Blogger post, including its content."""
+    return _blogger().posts().get(
+        blogId=_blog_id(blog_id), postId=post_id, fetchBody=True
+    ).execute()
+
+
+@mcp.tool
+def list_labels(blog_id: str | None = None, max_posts: int = 2000) -> dict[str, Any]:
+    """List distinct labels by collecting labels from Blogger posts; Blogger API has no standalone labels resource."""
+    posts = _all_posts(_blog_id(blog_id), max_posts=max_posts)
+    labels = sorted({label for post in posts for label in (post.get("labels") or [])}, key=str.casefold)
+    return {"items": labels, "count": len(labels), "posts_scanned": len(posts)}
+
+
+@mcp.tool
+def duplicate_post(post_id: str, blog_id: str | None = None, title: str | None = None) -> dict[str, Any]:
+    """Duplicate a Blogger post as a new draft, copying its content and labels."""
+    bid = _blog_id(blog_id)
+    original = _blogger().posts().get(blogId=bid, postId=post_id, fetchBody=True).execute()
+    body: dict[str, Any] = {
+        "kind": "blogger#post",
+        "title": title if title is not None else (original.get("title", "") + " (نسخة)"),
+        "content": original.get("content", ""),
+    }
+    for field in ("labels", "customMetaData", "readerComments", "location"):
+        if field in original:
+            body[field] = original[field]
+    return _blogger().posts().insert(blogId=bid, body=body, isDraft=True).execute()
+
+
+@mcp.tool
+def export_posts(blog_id: str | None = None, max_posts: int = 2000) -> dict[str, Any]:
+    """Export Blogger posts as structured JSON, following pagination up to max_posts."""
+    if not 1 <= max_posts <= 10000:
+        raise ValueError("max_posts must be between 1 and 10000.")
+    items = _all_posts(_blog_id(blog_id), max_posts=max_posts)
+    return {"items": items, "count": len(items), "truncated_at_limit": len(items) >= max_posts}
+
+
+class _AnchorParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links: list[str] = []
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "a":
+            href = dict(attrs).get("href")
+            if href:
+                self.links.append(html.unescape(href))
+
+
+@mcp.tool
+def find_internal_links(post_id: str | None = None, blog_id: str | None = None,
+                       max_posts: int = 500) -> dict[str, Any]:
+    """Find links in one post or across recent blog posts that point to the same blog hostname."""
+    bid = _blog_id(blog_id)
+    blog = _blogger().blogs().get(blogId=bid).execute()
+    blog_host = (urlsplit(blog.get("url", "")).hostname or "").lower()
+    posts = [_blogger().posts().get(blogId=bid, postId=post_id, fetchBody=True).execute()] if post_id else _all_posts(bid, max_posts)
+    found = []
+    for post in posts:
+        parser = _AnchorParser()
+        parser.feed(post.get("content", "") or "")
+        links = []
+        for href in parser.links:
+            parsed = urlsplit(href)
+            if parsed.scheme in {"http", "https"} and (parsed.hostname or "").lower() == blog_host:
+                links.append(href)
+        if links:
+            found.append({"post_id": post.get("id"), "title": post.get("title"), "links": sorted(set(links))})
+    return {"blog_url": blog.get("url"), "items": found, "posts_scanned": len(posts)}
+
+
+@mcp.tool
+def seo_audit(post_id: str | None = None, blog_id: str | None = None,
+              max_posts: int = 100) -> dict[str, Any]:
+    """Run a lightweight content SEO audit on one Blogger post or recent posts. This is local analysis, not a Google ranking score."""
+    bid = _blog_id(blog_id)
+    posts = [_blogger().posts().get(blogId=bid, postId=post_id, fetchBody=True).execute()] if post_id else _all_posts(bid, max_posts)
+    audits = []
+    for post in posts:
+        content = post.get("content", "") or ""
+        title = post.get("title", "") or ""
+        description = post.get("searchDescription", "") or ""
+        h1_count = len(re.findall(r"<h1\\b", content, flags=re.I))
+        headings = len(re.findall(r"<h[1-6]\\b", content, flags=re.I))
+        images = re.findall(r"<img\\b[^>]*>", content, flags=re.I)
+        missing_alt = sum(1 for tag in images if not re.search(r"\\balt\\s*=", tag, flags=re.I))
+        links = len(re.findall(r"<a\\b[^>]*href\\s*=", content, flags=re.I))
+        word_count = len(re.findall(r"\\b[\\w'-]+\\b", re.sub(r"<[^>]+>", " ", content)))
+        issues = []
+        if not title: issues.append("missing_title")
+        elif len(title) < 30 or len(title) > 65: issues.append("title_length_outside_30_65")
+        if not description: issues.append("missing_search_description")
+        elif len(description) < 70 or len(description) > 160: issues.append("search_description_length_outside_70_160")
+        if h1_count == 0: issues.append("missing_h1")
+        if h1_count > 1: issues.append("multiple_h1")
+        if not headings: issues.append("no_headings")
+        if missing_alt: issues.append("images_missing_alt")
+        if word_count < 300: issues.append("short_content_under_300_words")
+        audits.append({"post_id": post.get("id"), "title": title, "url": post.get("url"),
+                       "word_count": word_count, "heading_count": headings, "h1_count": h1_count,
+                       "image_count": len(images), "images_missing_alt": missing_alt,
+                       "link_count": links, "search_description": description, "issues": issues})
+    return {"items": audits, "posts_audited": len(audits), "note": "Heuristic checks only; not a Google ranking or indexing verdict."}
+
+
+@mcp.tool
+def get_blog_settings(blog_id: str | None = None) -> dict[str, Any]:
+    """Get the Blogger blog resource, including settings exposed by Blogger API v3."""
+    return _blogger().blogs().get(blogId=_blog_id(blog_id)).execute()
+
+
+@mcp.tool
+def submit_sitemap(site_url: str, sitemap_url: str) -> dict[str, Any]:
+    """Submit a sitemap to Google Search Console using the official Sitemaps API. Requires the webmasters OAuth scope and a verified property."""
+    if not site_url.strip() or not sitemap_url.strip():
+        raise ValueError("site_url and sitemap_url are required.")
+    endpoint = (
+        "https://www.googleapis.com/webmasters/v3/sites/"
+        + quote(site_url, safe="") + "/sitemaps/" + quote(sitemap_url, safe="")
+    )
+    response = AuthorizedSession(_credentials()).put(endpoint, timeout=45)
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = response.text
+    return {"status_code": response.status_code, "body": payload, "sitemap_url": sitemap_url}
 
 
 
