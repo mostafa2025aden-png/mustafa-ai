@@ -14,10 +14,10 @@ class GeneratedMediaStorageTests(unittest.TestCase):
 
         result = _upload_image_to_github(b"image-bytes", "img_unique.jpg")
 
-        self.assertIn("@media/generated-assets/images/img_unique.jpg", result)
+        self.assertIn("@media-generated-assets/images/img_unique.jpg", result)
         self.assertEqual(mock_put.call_count, 1)
         payload = mock_put.call_args.kwargs["json"]
-        self.assertEqual(payload["branch"], "media/generated-assets")
+        self.assertEqual(payload["branch"], "media-generated-assets")
         self.assertNotIn("main", payload["branch"])
 
     @patch.dict("os.environ", {"GITHUB_TOKEN": "test-token"}, clear=False)
@@ -38,8 +38,8 @@ class GeneratedMediaStorageTests(unittest.TestCase):
         result = _upload_image_to_github(b"image-bytes", "img_unique.jpg")
 
         self.assertTrue(result.startswith("https://cdn.jsdelivr.net/"))
-        self.assertEqual(mock_post.call_args.kwargs["json"]["ref"], "refs/heads/media/generated-assets")
-        self.assertEqual(mock_put.call_args.kwargs["json"]["branch"], "media/generated-assets")
+        self.assertEqual(mock_post.call_args.kwargs["json"]["ref"], "refs/heads/media-generated-assets")
+        self.assertEqual(mock_put.call_args.kwargs["json"]["branch"], "media-generated-assets")
 
     @patch.dict(
         "os.environ",
