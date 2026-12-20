@@ -3,7 +3,7 @@ from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
 from gemini_keys import get_gemini_api_keys
 from task_store import create_task, get_task, update_task
-from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, gsc_inspector, render_manager, phone_bridge, facebook_manager, google_bridge
+from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, blogger_audit, gsc_inspector, render_manager, phone_bridge, facebook_manager, google_bridge
 
 try:
     from ui import HTML_UI
@@ -534,10 +534,10 @@ def quick_action():
             value = record("gsc_inspector", gsc_inspector("analytics", ""))
             reply = "نتيجة Google Search Console:\n\n" + value
         elif action == "blog_audit":
-            posts = record("blogger_manager_bot:list", blogger_manager("list"))
+            posts = record("blogger_audit:all_live_posts_read_only", blogger_audit())
             homepage = record("url_reader_bot", read_url("https://mustafa-guides.blogspot.com/"))
             analytics = record("gsc_inspector:analytics", gsc_inspector("analytics", ""))
-            reply = "تقرير فحص المدونة الفعلي\n\n**قائمة المقالات:**\n" + posts + "\n\n**قراءة الصفحة الرئيسية:**\n" + homepage + "\n\n**تحليلات Search Console:**\n" + analytics
+            reply = "تقرير فحص المدونة الفعلي\n\n**تدقيق محتوى جميع المقالات المنشورة:**\n" + posts + "\n\n**قراءة الصفحة الرئيسية:**\n" + homepage + "\n\n**تحليلات Search Console:**\n" + analytics
         elif action == "image":
             image_url = make_image(query or "Professional high-detail technology editorial illustration, no people, no text, cinematic lighting, 16:9")
             ok = False
