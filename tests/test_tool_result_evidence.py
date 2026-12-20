@@ -28,6 +28,37 @@ class ToolResultEvidenceTests(unittest.TestCase):
         self.assertEqual(result["status"], "error")
         self.assertNotIn("private detail", result["summary"])
 
+
+    def test_structured_tool_success_is_verified_from_json_text(self):
+        import json
+        payload = json.dumps({
+            "tool": "run_python_code",
+            "success": True,
+            "status": "success",
+            "summary": "انتهى التنفيذ.",
+            "result": "50005000",
+        }, ensure_ascii=False)
+        result = _tool_result_evidence(payload)
+        self.assertEqual(result["status"], "verified_success")
+        self.assertEqual(result["summary"], "انتهى التنفيذ.")
+
+    def test_structured_tool_failure_is_error(self):
+        import json
+        payload = json.dumps({
+            "tool": "open_url",
+            "success": False,
+            "status": "error",
+            "summary": "لم يُستخرج محتوى كافٍ.",
+            "result": "private page detail",
+        }, ensure_ascii=False)
+        result = _tool_result_evidence(payload)
+        self.assertEqual(result["status"], "error")
+        self.assertNotIn("private page detail", result["summary"])
+
+    def test_plain_json_without_tool_envelope_stays_unverified(self):
+        result = _tool_result_evidence('{"count": 3, "items": ["a"]}')
+        self.assertEqual(result["status"], "returned_unverified")
+
     def test_function_response_object_is_supported(self):
         result = _tool_result_evidence(SimpleNamespace(response={"count": 3}))
         self.assertEqual(result["status"], "returned_unverified")
