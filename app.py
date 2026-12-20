@@ -1,4 +1,4 @@
-import os, re, json, base64, random, string, threading, requests, datetime, traceback, secrets, time
+import os, re, json, base64, random, string, threading, requests, datetime, traceback, secrets, time, hashlib
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
 from gemini_keys import get_gemini_api_keys
@@ -293,7 +293,7 @@ def select_models_for_prompt(prompt):
     return ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.1-flash-lite"]
 
 
-def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
+def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg", usage_source="direct"):
     d = ".".join(["generativelanguage", "googleapis", "com"])
     time_prefix = get_yemen_time_prefix()
     role = f"""{time_prefix}أنت Mustafa AI الذكاء الفائق لمصطفى والمحرر والخبير الأول لمدونة مصطفى الرسمية (mustafa-guides.blogspot.com)، والمدير التنفيذي وخبير السيو الشامل للمدونة.
@@ -343,7 +343,12 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg"):
         for api_k in keys_to_try:
             for model_name in models_to_try:
                 try:
-                    r = requests.post(f"https://{d}/v1beta/models/{model_name}:generateContent", headers={"x-goog-api-key": api_k}, json=payload, timeout=90).json()
+                    key_tag = hashlib.sha256(api_k.encode("utf-8")).hexdigest()[:8]
+                    http_response = requests.post(f"https://{d}/v1beta/models/{model_name}:generateContent", headers={"x-goog-api-key": api_k}, json=payload, timeout=90)
+                    r = http_response.json()
+                    provider_status = (r.get("error") or {}).get("status", "") if isinstance(r, dict) else ""
+                    outcome = "success" if isinstance(r, dict) and "candidates" in r else (provider_status or "error")
+                    print(f"[GEMINI_USAGE] source=legacy:{usage_source} event=response model={model_name} key_tag={key_tag} http={http_response.status_code} outcome={outcome}")
                     if "candidates" in r:
                         res = r
                         break
@@ -483,7 +488,7 @@ def background_autopost_task(mode_gold=False):
 3. صمم صورة احترافية بدون أشخاص عبر image_studio_bot(prompt="gold bullion bars and coins high quality 3d render studio lighting").
 4. ابحث عبر blogger_manager_bot(action='list') عن مقال "أسعار الذهب اليوم في اليمن (عدن وصنعاء)" لمعرفة post_id وتحديثه عبر blogger_manager_bot(action='update', post_id='...', title='أسعار الذهب اليوم في اليمن (عدن وصنعاء)', content='...', labels='أسعار الذهب, اليمن, عدن, صنعاء').
 5. استدعِ gsc_inspector(action='inspect', page_url=...) لفحص رابط المقال فوراً بعد التحديث."""
-            rp, _ = run_agent(prompt_gold, "مصطفى", "", "")
+            rp, _ = run_agent(prompt_gold, "مصطفى", "", "", usage_source="autopost_gold")
             send_notify(f"📌 <b>تم إنجاز تحديث أسعار الذهب بنجاح!</b>\n\n{rp[:500]}")
         else:
             prompt_tech = """ أنت Mustafa AI الذكاء الفائق لمصطفى والمحرر الأول لمدونة مصطفى الرسمية (mustafa-guides.blogspot.com).
@@ -494,7 +499,7 @@ def background_autopost_task(mode_gold=False):
 4. اكتب المقال بتنسيق HTML متجاوب يبدأ بصندوق 📌 "الزبدة / الخلاصة السريعة (تحديث 2026)"، ويشمل الأندرويد والآيفون، جدول مقارنة، قائمة تحقق <details>، 4-5 أسئلة شائعة (س: / ج:)، والروابط الحقيقية فقط.
 5. انشر المقال عبر blogger_manager_bot(action="post", title=..., content=..., labels=..., image_url=...).
 6. فور النشر، استدعِ gsc_inspector(action="inspect", page_url=...) لفحص رابط المقال الجديد."""
-            rp, _ = run_agent(prompt_tech, "مصطفى", "", "")
+            rp, _ = run_agent(prompt_tech, "مصطفى", "", "", usage_source="autopost_article")
             send_notify(f"📝 <b>تم نشر المقال التقني الجديد بنجاح!</b>\n\n{rp[:500]}")
     except Exception as e:
         err_msg = f"❌ خطأ أثناء النشر التلقائي: {e}"
@@ -725,7 +730,7 @@ def chat():
     full_msg = f"{msg}\n\nمحتوى PDF:\n{read_pdf(pd)}" if pd else msg
     if "[VOICE_CALL]" in msg:
         db.close()
-        rp, media = run_agent(full_msg, u, mems, hist, img_b64=b64, mime=mime)
+        rp, media = run_agent(full_msg, u, mems, hist, img_b64=b64, mime=mime, usage_source="web_voice")
         clean_rp = re.sub(r'[*_#`~>\[\]()]+', '', rp).strip()
         tts_path = make_tts(clean_rp[:300]) if clean_rp else ""
         db = get_db()
@@ -761,7 +766,7 @@ def chat():
             "status": "pending",
         })
     db.close()
-    rp, media = __import__("agent_adk").chat_with_fallback(full_msg, run_agent, u, mems, hist, b64, mime)
+    rp, media = __import__("agent_adk").chat_with_fallback(full_msg, run_agent, u, mems, hist, b64, mime, source="web_chat_background")
     audio_url = ""
     if "[VOICE_CALL]" in msg:
         clean_rp = re.sub(r'[*_#`~>\[\]()]+', '', rp).strip()
@@ -792,7 +797,7 @@ def _tg_process_and_reply(chat_id, text):
         db.commit()
         db.close()
 
-        rp, media = __import__("agent_adk").chat_with_fallback(text, run_agent, "مصطفى", mems, hist, None, "image/jpeg")
+        rp, media = __import__("agent_adk").chat_with_fallback(text, run_agent, "مصطفى", mems, hist, None, "image/jpeg", source="telegram")
 
         db = get_db()
         mtype = "video" if "video" in media else ("image" if "image" in media else "")
@@ -904,7 +909,7 @@ def adk_chat_check():
         return jsonify({"error": "غير مصرح"}), 401
     from agent_adk import run_adk_chat
     q = request.args.get("q", "قل: الوكيل شغال")
-    return jsonify(run_adk_chat(q))
+    return jsonify(run_adk_chat(q, source="owner_adk_check"))
 
 
 if __name__ == "__main__":
