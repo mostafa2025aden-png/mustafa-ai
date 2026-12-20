@@ -394,6 +394,26 @@ def _tool_result_evidence(response, expected_tool=None):
     return {"status": status, "summary": summary[:180]}
 
 
+def _tool_trace_outcome(tool_calls, tool_results):
+    """Return a conservative overall verdict for a tool execution round-trip."""
+    calls = list(tool_calls or [])
+    results = list(tool_results or [])
+    if not calls:
+        return "no_tools"
+    if len(results) < len(calls):
+        return "incomplete"
+    if len(results) > len(calls):
+        return "mismatch"
+    statuses = [str(item.get("status") or "missing") for item in results if isinstance(item, dict)]
+    if len(statuses) != len(calls):
+        return "incomplete"
+    if any(status in {"error", "missing"} for status in statuses):
+        return "failed"
+    if all(status == "verified_success" for status in statuses):
+        return "verified_success"
+    return "unverified"
+
+
 def _run_once(message, model, mems="", hist="", user="مصطفى"):
     import asyncio
     from google.adk.runners import InMemoryRunner
@@ -444,6 +464,7 @@ def _run_once(message, model, mems="", hist="", user="مصطفى"):
             "unverified_returns": sum(1 for item in tool_results if item["status"] == "returned_unverified"),
             "failed_results": sum(1 for item in tool_results if item["status"] == "error"),
         }
+        trace["overall_status"] = _tool_trace_outcome(tool_calls, tool_results)
         _get_media()["tool_trace"] = trace
         if reply:
             proof = ", ".join(item["tool"] for item in tool_calls) if tool_calls else "لا شيء"
@@ -453,7 +474,18 @@ def _run_once(message, model, mems="", hist="", user="مصطفى"):
                 reply += f"\n[نتيجة {item['tool']}: {item['status']} — {item['summary']}]"
             if len(tool_results) < len(tool_calls):
                 reply += "\n[تنبيه: توجد استدعاءات بلا رد مطابق؛ لا تُحسب مكتملة.]"
-            reply += "\n[ملاحظة: وصول نص من الأداة لا يثبت نجاح المهمة ولا صحة كل ادعاء.]"
+            if trace["overall_status"] != "verified_success":
+                verdicts = {
+                    "failed": "فشل تنفيذ أداة واحدة أو أكثر.",
+                    "incomplete": "بعض استدعاءات الأدوات لا تملك نتائج مقابلة.",
+                    "mismatch": "عدد نتائج الأدوات لا يطابق عدد الاستدعاءات.",
+                    "unverified": "وصلت نتائج، لكن لم تحمل جميعها تأكيد نجاح صريحاً.",
+                    "no_tools": "لم تُستدعَ أدوات في هذا الدور.",
+                }
+                reply += "\n[الحكم الآلي من الخادم: غير مكتمل/غير مثبت — " + verdicts.get(trace["overall_status"], "تعذر إثبات اكتمال التنفيذ.") + " لا تعتمد أي ادعاء بأن جميع المهام نجحت.]"
+            else:
+                reply += "\n[الحكم الآلي من الخادم: جميع استدعاءات الأدوات لها نتائج نجاح مؤكدة.]"
+            reply += "\n[ملاحظة: وصول نص من الأداة لا يثبت صحة كل ادعاء.]"
             reply += "\n[النموذج: " + model + "]"
         return reply
 
