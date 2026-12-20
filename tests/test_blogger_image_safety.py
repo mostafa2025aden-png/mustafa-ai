@@ -4,12 +4,27 @@ import re
 import html
 import base64
 import io
-from PIL import Image
 import urllib.parse
 import unittest
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+class _FakeImage:
+    def __init__(self, raw):
+        self.raw = raw
+        self.format = "PNG" if raw.startswith(b"\\x89PNG\\r\\n\\x1a\\n") else "UNKNOWN"
+
+    def verify(self):
+        if self.format == "UNKNOWN":
+            raise ValueError("invalid image")
+
+
+class _FakeImageFactory:
+    @staticmethod
+    def open(stream):
+        return _FakeImage(stream.read())
 
 
 class BloggerImageSafetyTests(unittest.TestCase):
@@ -22,7 +37,7 @@ class BloggerImageSafetyTests(unittest.TestCase):
             if isinstance(node, ast.FunctionDef) and node.name == "_build_blogger_image_html"
         )
         isolated = ast.Module(body=[function], type_ignores=[])
-        namespace = {"re": re, "html": html, "urllib": urllib, "base64": base64, "io": io, "Image": Image}
+        namespace = {"re": re, "html": html, "urllib": urllib, "base64": base64, "io": io, "Image": _FakeImageFactory}
         exec(compile(ast.fix_missing_locations(isolated), "tools.py", "exec"), namespace)
         cls.build = staticmethod(namespace["_build_blogger_image_html"])
 
