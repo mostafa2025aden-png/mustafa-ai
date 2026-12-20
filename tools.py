@@ -433,8 +433,17 @@ def make_image(prompt, overlay_text="", width=1200, height=675):
         except Exception:
             pass
 
-    for api_key in get_gemini_api_keys():
+    if img_bytes:
         img_bytes = _normalize_image_bytes(img_bytes)
+
+    if not img_bytes:
+        try:
+            from gemini_image_provider import generate_gemini_image
+            raw_image = generate_gemini_image(enhanced_prompt, get_gemini_api_keys())
+            img_bytes = _normalize_image_bytes(raw_image)
+        except Exception as exc:
+            print(f"Gemini image generation failed: {type(exc).__name__}")
+            img_bytes = b""
     if not img_bytes:
         return ""
 
