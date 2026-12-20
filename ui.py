@@ -226,8 +226,8 @@ async function pollBackgroundTask(jobId, bubble, attempts=0){
       bubble.textContent=data.reply||'تعذر جلب حالة المهمة.';
       return;
     }
-    if(data.status==='pending'){
-      bubble.textContent='⏳ جاري التنفيذ...';
+    if(data.status==='pending'||data.status==='running'){
+      bubble.textContent=data.status==='running'?'⚙️ يتم تنفيذ المهمة الآن...':'⏳ جاري تجهيز المهمة...';
       setTimeout(()=>pollBackgroundTask(jobId,bubble,attempts+1),2000);
       return;
     }
