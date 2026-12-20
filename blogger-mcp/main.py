@@ -202,8 +202,40 @@ async def auth_google_callback(request: StarletteRequest):
             f"<textarea rows='4' style='width:100%' readonly>{safe_token}</textarea>"
             "<p>After saving the variable, redeploy the service and remove this page from browser history.</p>"
         )
-    except Exception:
-        return JSONResponse({"error": "OAuth token exchange failed. Check the redirect URI and Google OAuth client configuration."}, status_code=400)
+    except Exception as exc:
+        # Expose Google's safe OAuth error fields for diagnosis, never request bodies,
+        # authorization codes, tokens, client secrets, or full exception representations.
+        import re
+
+        google_error = getattr(exc, "error", None)
+        google_description = getattr(exc, "description", None)
+        response = getattr(exc, "response", None)
+        status_code = getattr(response, "status_code", None)
+        if response is not None:
+            try:
+                payload = response.json()
+                if isinstance(payload, dict):
+                    google_error = google_error or payload.get("error")
+                    google_description = google_description or payload.get("error_description")
+            except Exception:
+                pass
+        if not google_error:
+            google_error = type(exc).__name__
+        safe_error = re.sub(r"[^A-Za-z0-9_.-]", "", str(google_error))[:80] or "oauth_exchange_error"
+        safe_description = str(google_description or "Google did not provide an error description.")
+        safe_description = re.sub(r"(?i)(access_token|refresh_token|client_secret|client_id|code|authorization)\\s*[:=]\\s*[^\\s&,;]+", r"\\1=[REDACTED]", safe_description)
+        safe_description = re.sub(r"https?://\\S+", "[URL_REDACTED]", safe_description)[:300]
+        import logging
+        logging.getLogger("mustafa_blogger_mcp.oauth").warning(
+            "Google OAuth token exchange failed: error=%s status=%s description=%s",
+            safe_error, status_code, safe_description
+        )
+        return JSONResponse({
+            "error": "Google OAuth token exchange failed.",
+            "google_error": safe_error,
+            "google_description": safe_description,
+            "http_status": status_code,
+        }, status_code=400)
 
 
 async def health(request: StarletteRequest):
