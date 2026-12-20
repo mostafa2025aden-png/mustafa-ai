@@ -29,7 +29,7 @@ REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "").strip()
 MCP_SECRET = os.getenv("MCP_SECRET", "")
 BLOG_ID = os.getenv("BLOG_ID", "")
 
-mcp = FastMCP("Mustafa Blogger MCP")
+mcp = FastMCP("Mustafa Blogger MCP", stateless_http=True, json_response=True)
 
 
 def _require_env(*names: str) -> None:
