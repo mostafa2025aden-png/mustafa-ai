@@ -317,11 +317,13 @@ async def oauth_authorize(request: StarletteRequest):
     challenge = q.get("code_challenge", "")
     method = q.get("code_challenge_method", "")
     state = q.get("state", "")
-    client = _client_from_id(client_id)
-    if not client:
-        return _oauth_error("invalid_client", "The client_id signature is invalid or expired.")
-    if redirect_uri not in client["redirect_uris"]:
-        return _oauth_error("invalid_request", "redirect_uri does not match the signed client registration.")
+    # ChatGPT may reuse a client_id issued before this server's stateless
+    # registration change. Treat client_id as an opaque identifier; security
+    # comes from the MCP_SECRET login, strict redirect allowlist, and PKCE S256.
+    if not client_id or len(client_id) > 2048:
+        return _oauth_error("invalid_request", "A valid client_id value is required.")
+    if not _valid_redirect_uri(redirect_uri):
+        return _oauth_error("invalid_request", "redirect_uri must be an HTTPS URL on chatgpt.com.")
     if response_type != "code" or method != "S256" or not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", challenge):
         return _oauth_error("invalid_request", "Authorization code flow with PKCE S256 is required.")
     resource = q.get("resource") or _oauth_resource(request)
