@@ -334,6 +334,19 @@ def _run_once(message, model, mems="", hist="", user="مصطفى"):
     return text, media
 
 
+def _gemini_key_tag(api_key):
+    import hashlib
+    return hashlib.sha256(str(api_key).encode("utf-8")).hexdigest()[:8]
+
+
+def _is_quota_error(error_text):
+    value = str(error_text or "").lower()
+    return any(token in value for token in (
+        "resource_exhausted", "quota exceeded", "generate_content_free_tier_requests",
+        "requests per day limit exceeded", "429",
+    ))
+
+
 def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مصطفى") -> dict:
     api_keys = get_gemini_api_keys()
     if not api_keys:
@@ -343,16 +356,19 @@ def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مص
         previous_google_key = os.environ.get("GOOGLE_API_KEY")
         last_error = ""
         try:
-            for api_key in api_keys:
+            for key_index, api_key in enumerate(api_keys, start=1):
                 os.environ["GOOGLE_API_KEY"] = api_key
                 for model in MODELS:
+                    print(f"[GEMINI_USAGE] source=adk event=attempt model={model} key_tag={_gemini_key_tag(api_key)} key_index={key_index}")
                     try:
                         text, media = _run_once(message, model, mems=mems, hist=hist, user=user)
+                        print(f"[GEMINI_USAGE] source=adk event=result model={model} key_tag={_gemini_key_tag(api_key)} outcome={'success' if text else 'empty_reply'}")
                         if text:
                             return {"reply": text, "media": media}
                         last_error = "empty_reply"
                     except Exception as exc:
                         last_error = f"{type(exc).__name__}: {str(exc).replace(api_key, '[redacted]')[:240]}"
+                        print(f"[GEMINI_USAGE] source=adk event=error model={model} key_tag={_gemini_key_tag(api_key)} quota={_is_quota_error(last_error)} error={last_error[:180]}")
                         continue
         finally:
             if previous_google_key is None:
@@ -372,7 +388,18 @@ def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mi
             adk_error = str(result.get("error", "unknown"))
         except Exception as e:
             adk_error = str(e)
+
+    # Both agents use the same Gemini API credentials. Falling back after a
+    # quota-exhaustion response only repeats billable/quota-consuming attempts.
+    if _is_quota_error(adk_error):
+        return (
+            "توقفت المهمة لأن حصة Gemini المجانية لهذا النموذج/المشروع استُنفدت. "
+            "لم أكرر الاتصال عبر الوكيل القديم حتى لا أستهلك محاولات إضافية. "
+            "جرّب بعد تجدد الحصة أو اربط مفتاحاً من مشروع Google مختلف بحصة متاحة.",
+            {},
+        )
+
     reply, media = old_run_agent(prompt, user, mems, hist, img_b64=img_b64, mime=mime)
     if adk_error and isinstance(reply, str):
-        reply = reply + "\n\n[الوكيل فشل ورد النظام القديم. السبب: " + adk_error[:300] + "]"
+        reply = reply + "\n\n[الوكيل الجديد فشل، فتمت تجربة الوكيل القديم. السبب: " + adk_error[:300] + "]"
     return reply, media
