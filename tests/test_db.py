@@ -2,7 +2,7 @@ import sqlite3
 import unittest
 from unittest.mock import patch
 
-from db import PersistentDB
+from db import PersistentDB, _connect_db
 
 
 class RecordingThread:
@@ -66,6 +66,29 @@ class PersistentDBTests(unittest.TestCase):
 
         self.assertEqual(RecordingThread.calls, [])
         self.assertEqual(self.raw.execute("SELECT COUNT(*) FROM mems").fetchone()[0], 0)
+
+    def test_connection_creates_missing_parent_directory(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "nested", "state.sqlite3")
+            conn = _connect_db(path)
+            try:
+                self.assertTrue(os.path.isdir(os.path.dirname(path)))
+                self.assertEqual(conn.execute("PRAGMA busy_timeout").fetchone()[0], 30000)
+                self.assertEqual(conn.execute("PRAGMA foreign_keys").fetchone()[0], 1)
+                conn.execute("CREATE TABLE probe (id INTEGER PRIMARY KEY)")
+                conn.commit()
+            finally:
+                conn.close()
+
+    def test_connection_supports_memory_database(self):
+        conn = _connect_db(":memory:")
+        try:
+            self.assertEqual(conn.execute("PRAGMA busy_timeout").fetchone()[0], 30000)
+            conn.execute("CREATE TABLE probe (id INTEGER PRIMARY KEY)")
+        finally:
+            conn.close()
 
     def test_failed_insert_is_not_queued(self):
         with self.assertRaises(sqlite3.OperationalError):
