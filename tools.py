@@ -375,6 +375,23 @@ def _apply_arabic_card(img_bytes, overlay_text, target_w=1200, target_h=675):
         return img_bytes
 
 
+def _normalize_image_bytes(img_bytes):
+    """Return a valid JPEG payload, or empty bytes when the provider response is not an image."""
+    if not isinstance(img_bytes, (bytes, bytearray)) or len(img_bytes) < 1024:
+        return b""
+    try:
+        with Image.open(io.BytesIO(img_bytes)) as image:
+            image.load()
+            if image.width < 64 or image.height < 64:
+                return b""
+            normalized = io.BytesIO()
+            image.convert("RGB").save(normalized, format="JPEG", quality=92, optimize=True)
+            result = normalized.getvalue()
+            return result if len(result) >= 1024 else b""
+    except Exception:
+        return b""
+
+
 def make_image(prompt, overlay_text="", width=1200, height=675):
     from gemini_keys import get_gemini_api_keys
     os.makedirs("static/outputs", exist_ok=True)
@@ -417,62 +434,20 @@ def make_image(prompt, overlay_text="", width=1200, height=675):
             pass
 
     for api_key in get_gemini_api_keys():
-        if img_bytes:
-            break
-        for img_model in ["gemini-2.5-flash-image", "gemini-3.1-flash-image"]:
-            try:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{img_model}:generateContent"
-                payload = {
-                    "contents": [{"role": "user", "parts": [{"text": enhanced_prompt}]}],
-                    "generationConfig": {"responseModalities": ["IMAGE"]}
-                }
-                res = requests.post(url, headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=payload, timeout=45)
-                if res.status_code == 200:
-                    data = res.json()
-                    for cand in data.get("candidates", []):
-                        for part in (cand.get("content") or {}).get("parts", []):
-                            inline = part.get("inlineData") or part.get("inline_data")
-                            if inline and inline.get("data"):
-                                raw = base64.b64decode(inline["data"])
-                                if len(raw) > 10 * 1024:
-                                    img_bytes = raw
-                                    break
-                        if img_bytes:
-                            break
-                if img_bytes:
-                    break
-            except Exception:
-                continue
-
+        img_bytes = _normalize_image_bytes(img_bytes)
     if not img_bytes:
-        for model in ["flux", "turbo"]:
-            try:
-                encoded_prompt = urllib.parse.quote(enhanced_prompt[:500])
-                direct_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model={model}&nologo=true&seed={ts}"
-                r = requests.get(direct_url, headers=H, timeout=30)
-                if r.status_code == 200 and len(r.content) > 15 * 1024:
-                    try:
-                        _im = Image.open(io.BytesIO(r.content)).convert("RGB")
-                        _w, _h = _im.size
-                        _im = _im.crop((0, 0, _w, int(_h * 0.92)))
-                        _buf = io.BytesIO()
-                        _im.save(_buf, format="JPEG", quality=92)
-                        img_bytes = _buf.getvalue()
-                    except Exception:
-                        img_bytes = r.content
-                    break
-            except Exception:
-                continue
+        return ""
 
-    if img_bytes:
-        if (overlay_text or "").strip():
-            img_bytes = _apply_arabic_card(img_bytes, overlay_text, target_w=width, target_h=height)
-        with open(fp, "wb") as f:
-            f.write(img_bytes)
-        cdn_url = _upload_image_to_github(img_bytes, fn)
-        return cdn_url if cdn_url else f"/static/outputs/{fn}"
+    if (overlay_text or "").strip():
+        img_bytes = _apply_arabic_card(img_bytes, overlay_text, target_w=width, target_h=height)
+        img_bytes = _normalize_image_bytes(img_bytes)
+        if not img_bytes:
+            return ""
 
-    return f"https://image.pollinations.ai/prompt/{urllib.parse.quote(enhanced_prompt[:300])}?width={width}&height={height}&model=flux&nologo=true"
+    with open(fp, "wb") as f:
+        f.write(img_bytes)
+    cdn_url = _upload_image_to_github(img_bytes, fn)
+    return cdn_url if cdn_url else f"/static/outputs/{fn}"
 
 
 def make_video(script, prompt):
