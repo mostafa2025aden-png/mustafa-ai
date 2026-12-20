@@ -1,5 +1,5 @@
 from python_tool import run_python
-from blogger_audit import blogger_audit
+from blogger_audit import blogger_audit as _run_blogger_audit
 import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64, json as _json
 from html.parser import HTMLParser
 from pypdf import PdfReader
@@ -512,6 +512,10 @@ def _get_blogger_token():
         return access_token, None
     except Exception as e:
         return None, f"خطأ أثناء الاتصال بمزود التوكن: {e}"
+
+def blogger_audit():
+    return _run_blogger_audit(_get_blogger_token)
+
 
 def blogger_manager(action, title="", content="", labels="", post_id="", image_url="", image_b64=""):
     blog_id = (os.environ.get("BLOG_ID") or "").strip()
