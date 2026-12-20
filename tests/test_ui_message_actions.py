@@ -13,7 +13,8 @@ class UIMessageActionTests(unittest.TestCase):
     def test_code_blocks_have_copy_action(self):
         self.assertIn("function copyCode(button)", self.ui)
         self.assertIn("class=\"code-copy\"", self.ui)
-        self.assertIn("code.parentElement", self.ui) if False else None
+        self.assertIn("copyCode(this)", self.ui)
+        self.assertIn("code-block", self.ui)
 
     def test_message_copy_excludes_embedded_controls(self):
         self.assertIn("clone.querySelectorAll('.code-copy').forEach(el=>el.remove())", self.ui)
