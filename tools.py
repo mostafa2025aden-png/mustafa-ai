@@ -26,7 +26,7 @@ def read_url(u):
         if r.status_code != 200:
             return f"تعذر فتح الرابط: HTTP {r.status_code}"
         t = re.sub(r"<(script|style).*?>.*?</\1>", "", r.text, flags=re.S)
-    clean = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", t)).strip()
+        clean = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", t)).strip()
         return clean[:5000] if len(clean) >= 400 else "تعذر استخراج محتوى نصي كافٍ من الرابط."
     except ValueError as e:
         return f"رفض فتح الرابط لأسباب أمنية: {e}"
@@ -115,7 +115,6 @@ def make_tts(text):
     except Exception as exc:
         print(f"Gemini TTS failed: {type(exc).__name__}")
 
-    # Free browser-adjacent TTS fallbacks; never report a file unless it exists.
     try:
         from gtts import gTTS
         mp3_name = f"tts_{uuid.uuid4().hex}.mp3"
