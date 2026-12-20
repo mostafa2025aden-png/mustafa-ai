@@ -3,6 +3,7 @@ from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
 from gemini_keys import get_gemini_api_keys
 from task_store import create_task, get_task, update_task
+from blogger_audit import confirmed_blogger_action
 from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, blogger_audit, gsc_inspector, render_manager, phone_bridge, facebook_manager, google_bridge
 
 try:
@@ -432,6 +433,11 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg", usage_s
                 out = google_bridge(args.get("action", "gmail_list"), args.get("query", ""), args.get("id", ""), args.get("to", ""), args.get("subject", ""), args.get("body", ""), args.get("title", ""), args.get("name", ""), args.get("content", ""), args.get("file_id", ""), args.get("limit", 10))
             else:
                 out = "أداة غير معروفة."
+            media.setdefault("tool_results", []).append({
+                "tool": fn,
+                "action": act if fn == "blogger_manager_bot" else "",
+                "result": str(out)[:3000],
+            })
             fresp.append({"functionResponse": {"name": fn, "response": {"result": str(out)}}})
         contents.append({"role": "user", "parts": fresp})
     return "تم التنفيذ بنجاح ✅", media
@@ -488,8 +494,12 @@ def background_autopost_task(mode_gold=False):
 3. صمم صورة احترافية بدون أشخاص عبر image_studio_bot(prompt="gold bullion bars and coins high quality 3d render studio lighting").
 4. ابحث عبر blogger_manager_bot(action='list') عن مقال "أسعار الذهب اليوم في اليمن (عدن وصنعاء)" لمعرفة post_id وتحديثه عبر blogger_manager_bot(action='update', post_id='...', title='أسعار الذهب اليوم في اليمن (عدن وصنعاء)', content='...', labels='أسعار الذهب, اليمن, عدن, صنعاء').
 5. استدعِ gsc_inspector(action='inspect', page_url=...) لفحص رابط المقال فوراً بعد التحديث."""
-            rp, _ = run_agent(prompt_gold, "مصطفى", "", "", usage_source="autopost_gold")
-            send_notify(f"📌 <b>تم إنجاز تحديث أسعار الذهب بنجاح!</b>\n\n{rp[:500]}")
+            rp, media = run_agent(prompt_gold, "مصطفى", "", "", usage_source="autopost_gold")
+            confirmed = confirmed_blogger_action(media, "update")
+            if confirmed:
+                send_notify(f"📌 <b>تأكد تحديث مقال الذهب من Blogger API.</b>\n\n{confirmed[:500]}")
+            else:
+                send_notify(f"⚠️ <b>لم يتم تأكيد تحديث مقال الذهب.</b> لم يصل تأكيد نجاح من Blogger API.\n\n{str(rp)[:500]}")
         else:
             prompt_tech = """ أنت Mustafa AI الذكاء الفائق لمصطفى والمحرر الأول لمدونة مصطفى الرسمية (mustafa-guides.blogspot.com).
 قم بإنشاء ونشر مقال تقني عالي القيمة (1200+ كلمة) وفق هندسة مقال مصطفى الاحترافية لعام 2026:
@@ -499,8 +509,12 @@ def background_autopost_task(mode_gold=False):
 4. اكتب المقال بتنسيق HTML متجاوب يبدأ بصندوق 📌 "الزبدة / الخلاصة السريعة (تحديث 2026)"، ويشمل الأندرويد والآيفون، جدول مقارنة، قائمة تحقق <details>، 4-5 أسئلة شائعة (س: / ج:)، والروابط الحقيقية فقط.
 5. انشر المقال عبر blogger_manager_bot(action="post", title=..., content=..., labels=..., image_url=...).
 6. فور النشر، استدعِ gsc_inspector(action="inspect", page_url=...) لفحص رابط المقال الجديد."""
-            rp, _ = run_agent(prompt_tech, "مصطفى", "", "", usage_source="autopost_article")
-            send_notify(f"📝 <b>تم نشر المقال التقني الجديد بنجاح!</b>\n\n{rp[:500]}")
+            rp, media = run_agent(prompt_tech, "مصطفى", "", "", usage_source="autopost_article")
+            confirmed = confirmed_blogger_action(media, "post")
+            if confirmed:
+                send_notify(f"📝 <b>تأكد نشر المقال من Blogger API.</b>\n\n{confirmed[:500]}")
+            else:
+                send_notify(f"⚠️ <b>لم يتم تأكيد نشر المقال.</b> لم يصل تأكيد نجاح من Blogger API.\n\n{str(rp)[:500]}")
     except Exception as e:
         err_msg = f"❌ خطأ أثناء النشر التلقائي: {e}"
         print(err_msg)
