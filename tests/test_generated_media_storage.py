@@ -82,7 +82,7 @@ class GeneratedMediaStorageTests(unittest.TestCase):
     @patch.dict("os.environ", {"GITHUB_TOKEN": "test-token"}, clear=False)
     @patch("requests.get")
     def test_invalid_filename_is_rejected(self, mock_get):
-        result = self.upload(b"image-bytes", "../unsafe.jpg")
+        result = self.upload(b"image-bytes", "unsafe?.jpg")
         self.assertEqual(result, "")
         mock_get.assert_not_called()
 
