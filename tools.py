@@ -99,53 +99,46 @@ def web_search(q):
 def make_tts(text):
     from gemini_keys import get_gemini_api_keys
     clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", text)).strip()[:450]
+    if not clean:
+        return ""
     os.makedirs("static/outputs", exist_ok=True)
-    fn = f"tts_{uuid.uuid4().hex}.mp3"
+    fn = f"tts_{uuid.uuid4().hex}.wav"
     fp = os.path.join("static", "outputs", fn)
-    
-    success = False
-    payload = {
-        "contents": [{"parts": [{"text": clean}]}],
-        "audioConfig": {"audioEncoding": "MP3"}
-    }
-    for api_key in get_gemini_api_keys():
-        try:
-            url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateAudio"
-            headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
-            res = requests.post(url, json=payload, headers=headers, timeout=20)
-            if res.status_code == 200:
-                data = res.json()
-                audio_content = None
-                try:
-                    candidate = data.get("candidates", [])[0]
-                    part = candidate.get("content", {}).get("parts", [])[0]
-                    if "inlineData" in part:
-                        audio_content = base64.b64decode(part["inlineData"]["data"])
-                    elif "audioBytes" in part:
-                        audio_content = base64.b64decode(part["audioBytes"])
-                except Exception:
-                    pass
-                if audio_content:
-                    with open(fp, "wb") as f:
-                        f.write(audio_content)
-                    success = True
-                    break
-        except Exception:
-            continue
 
-    if not success:
-        try:
-            from gtts import gTTS
-            tts = gTTS(text=clean, lang='ar')
-            tts.save(fp)
-            success = True
-        except Exception:
-            pass
+    try:
+        from gemini_tts_provider import generate_gemini_tts
+        audio_content = generate_gemini_tts(clean, get_gemini_api_keys())
+        if audio_content:
+            with open(fp, "wb") as f:
+                f.write(audio_content)
+            return f"/static/outputs/{fn}"
+    except Exception as exc:
+        print(f"Gemini TTS failed: {type(exc).__name__}")
 
-    if not success:
-        subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", fp], check=True)
+    try:
+        from gtts import gTTS
+        mp3_name = f"tts_{uuid.uuid4().hex}.mp3"
+        mp3_path = os.path.join("static", "outputs", mp3_name)
+        gTTS(text=clean, lang="ar").save(mp3_path)
+        if os.path.isfile(mp3_path) and os.path.getsize(mp3_path) > 256:
+            return f"/static/outputs/{mp3_name}"
+    except Exception:
+        pass
 
-    return f"/static/outputs/{fn}"
+    try:
+        mp3_name = f"tts_{uuid.uuid4().hex}.mp3"
+        mp3_path = os.path.join("static", "outputs", mp3_name)
+        subprocess.run(
+            ["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", mp3_path],
+            check=True,
+            timeout=45,
+            capture_output=True,
+        )
+        if os.path.isfile(mp3_path) and os.path.getsize(mp3_path) > 256:
+            return f"/static/outputs/{mp3_name}"
+    except Exception as exc:
+        print(f"Fallback TTS failed: {type(exc).__name__}")
+    return ""
 
 def get_ar_font(size=46):
     fp = "/tmp/ar_font.ttf"
