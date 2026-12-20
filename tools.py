@@ -478,7 +478,7 @@ def make_video(script, prompt):
     # Honest compatibility fallback: a validated still-image slideshow, not AI-generated motion.
     os.makedirs("static/outputs", exist_ok=True)
     ts = int(time.time())
-    clean = re.sub(r"\\s+", " ", re.sub(r"[^\\u0600-\\u06FF0-9\\s،؟.]", " ", script)).strip()
+    clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", script)).strip()
     if not clean:
         return ""
     job_tag = uuid.uuid4().hex[:12]
@@ -527,7 +527,7 @@ def make_video(script, prompt):
         list_file = os.path.join("static", "outputs", f"tmp_l_{job_tag}.txt")
         temps.append(list_file)
         with open(list_file, "w", encoding="utf-8") as file_list:
-            file_list.writelines([f"file '{os.path.abspath(path)}'\\n" for path in clips])
+            file_list.writelines([f"file '{os.path.abspath(path)}'\n" for path in clips])
         subprocess.run(
             [FFMPEG, "-y", "-f", "concat", "-safe", "0", "-i", list_file, "-i", aud,
              "-c:v", "copy", "-c:a", "aac", "-shortest", vpath],
