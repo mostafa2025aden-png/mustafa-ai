@@ -1,6 +1,7 @@
 import unittest
 
-from article_sanitizer import sanitize_article_html
+from article_sanitizer import sanitize_article_html, safe_article_url, safe_json_script_dumps
+import json
 
 
 class ArticleSanitizerTests(unittest.TestCase):
@@ -26,6 +27,19 @@ class ArticleSanitizerTests(unittest.TestCase):
         self.assertIn("background:#0f172a;color:#fff;padding:18px", clean)
         self.assertNotIn("position:fixed", clean)
         self.assertIn("<strong>مهم</strong>", clean)
+
+
+    def test_json_ld_values_cannot_close_script_element(self):
+        payload = {"headline": '</script><script>alert(1)</script>&'}
+        encoded = safe_json_script_dumps(payload)
+        self.assertNotIn("</script>", encoded.lower())
+        self.assertNotIn("<script", encoded.lower())
+        self.assertEqual(json.loads(encoded), payload)
+
+    def test_json_ld_image_requires_https(self):
+        self.assertEqual(safe_article_url("https://cdn.example.com/image.png", image=True), "https://cdn.example.com/image.png")
+        self.assertEqual(safe_article_url("http://example.com/image.png", image=True), "")
+        self.assertEqual(safe_article_url("javascript:alert(1)", image=True), "")
 
     def test_adds_safe_rel_for_new_window_links(self):
         clean = sanitize_article_html('<a href="https://example.com" target="_blank">مصدر</a>')
