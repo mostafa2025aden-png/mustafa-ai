@@ -179,7 +179,8 @@ async function checkSystemHealth(){
   const b=appendBubble('ai','⏳ جاري فحص حالة النظام...');
   try{
     const r=await fetch('/health');const d=await r.json();
-    b.innerHTML=formatMD(`**🩺 تقرير فحص النظام (/health)**\n- الحالة: **${d.status}**\n- توقيت اليمن: **${d.time_yemen}**\n- مفتاح Gemini: ${d.gemini_key?'✅':'❌'}\n- مفتاح GitHub: ${d.github_token?'✅':'❌'}\n- معرف المدونة: ${d.blog_id?'✅':'❌'}\n- توكن بلوجر: ${d.blogger_refresh_token?'✅':'❌'}\n- Cloudflare AI للصور: ${d.cloudflare_ai?'✅ مفعّل':'⚪ غير مفعّل (يعمل بـ Gemini)'}\n- النموذج الاحتياطي المجاني OpenRouter: ${d.openrouter_free_key?'✅ المفتاح موجود':'⏳ بانتظار إضافة المفتاح'}`);
+    const storage=d.storage||{};
+    b.innerHTML=formatMD(`**🩺 تقرير فحص النظام (/health)**\n- الحالة: **${d.status}**\n- توقيت اليمن: **${d.time_yemen}**\n- مفاتيح Gemini المهيأة: ${d.gemini_key?'✅':'❌'} (${d.gemini_key_count??0})\n- مفتاح GitHub: ${d.github_token?'✅':'❌'}\n- معرف المدونة: ${d.blog_id?'✅':'❌'}\n- توكن بلوجر: ${d.blogger_refresh_token?'✅':'❌'}\n- Cloudflare AI للصور: ${d.cloudflare_ai?'✅ مفعّل':'⚪ غير مفعّل (يعمل بـ Gemini)'}\n- النموذج الاحتياطي المجاني OpenRouter: ${d.openrouter_free_key?'✅ المفتاح موجود':'⏳ بانتظار إضافة المفتاح'}\n- مفتاح الجلسة الثابت: ${d.secret_key_configured?'✅ مهيأ':'⚠️ غير مهيأ؛ قد تنتهي جلسة المالك بعد إعادة التشغيل'}\n- التخزين: ${storage.persistent?'✅ SQLite على مسار قرص دائم':'⚠️ SQLite محلي غير دائم'}\n${storage.warning||'المحادثات والمهام محفوظة على مسار دائم.'}`);
   }catch(e){b.textContent='⚠️ تعذر فحص /health الآن.';}
 }
 function showAttached(){
