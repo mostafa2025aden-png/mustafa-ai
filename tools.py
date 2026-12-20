@@ -161,7 +161,7 @@ def _upload_image_to_github(img_bytes, filename):
     if not gh_tok:
         return ""
     repo = "mostafa2025aden-png/mustafa-ai"
-    branch = (os.environ.get("MUSTAFA_AI_ASSET_BRANCH") or "media/generated-assets").strip()
+    branch = (os.environ.get("MUSTAFA_AI_ASSET_BRANCH") or "media-generated-assets").strip()
     safe_filename = os.path.basename(str(filename or ""))
     if (
         not branch
