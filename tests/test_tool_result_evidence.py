@@ -85,6 +85,26 @@ class ToolResultEvidenceTests(unittest.TestCase):
         result = _tool_result_evidence('{"count": 3, "items": ["a"]}')
         self.assertEqual(result["status"], "returned_unverified")
 
+
+    def test_tool_trace_requires_one_verified_result_per_call(self):
+        from agent_adk import _tool_trace_outcome
+        calls = [{"tool": "search_web"}, {"tool": "open_url"}]
+        good = [
+            {"status": "verified_success"},
+            {"status": "verified_success"},
+        ]
+        self.assertEqual(_tool_trace_outcome(calls, good), "verified_success")
+        self.assertEqual(_tool_trace_outcome(calls, good[:1]), "incomplete")
+        self.assertEqual(
+            _tool_trace_outcome(calls, [{"status": "verified_success"}, {"status": "error"}]),
+            "failed",
+        )
+        self.assertEqual(
+            _tool_trace_outcome(calls, [{"status": "verified_success"}, {"status": "returned_unverified"}]),
+            "unverified",
+        )
+        self.assertEqual(_tool_trace_outcome(calls, good + good[:1]), "mismatch")
+
     def test_function_response_object_is_supported(self):
         result = _tool_result_evidence(SimpleNamespace(response={"count": 3}))
         self.assertEqual(result["status"], "returned_unverified")
