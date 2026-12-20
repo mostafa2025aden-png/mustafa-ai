@@ -22,11 +22,11 @@ class UIJavaScriptSyntaxTests(unittest.TestCase):
                     html = ast.literal_eval(statement.value)
                     break
         self.assertIsNotNone(html, "HTML_UI assignment not found")
-        scripts = re.findall(r"<script\\b[^>]*>(.*?)</script>", html, flags=re.DOTALL | re.IGNORECASE)
+        scripts = re.findall(r"<script\b[^>]*>(.*?)</script>", html, flags=re.DOTALL | re.IGNORECASE)
         self.assertTrue(scripts, "No inline JavaScript found")
         for index, script in enumerate(scripts, start=1):
             result = subprocess.run([node, "--check"], input=script, text=True, capture_output=True)
-            self.assertEqual(result.returncode, 0, f"Inline script {index} has syntax errors:\\n{result.stderr}")
+            self.assertEqual(result.returncode, 0, f"Inline script {index} has syntax errors:\n{result.stderr}")
 
 
 if __name__ == "__main__":
