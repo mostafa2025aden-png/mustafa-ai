@@ -578,7 +578,7 @@ async def health(request: StarletteRequest):
 
 _mcp_app = mcp.http_app(path="/mcp")
 _mcp_app.add_middleware(BearerAuthMiddleware)
-app = Starlette(routes=[
+app = Starlette(lifespan=_mcp_app.lifespan, routes=[
     Route("/.well-known/oauth-protected-resource/mcp", oauth_protected_resource, methods=["GET"]),
     Route("/.well-known/oauth-protected-resource", oauth_protected_resource, methods=["GET"]),
     Route("/.well-known/oauth-authorization-server", oauth_authorization_server, methods=["GET"]),
