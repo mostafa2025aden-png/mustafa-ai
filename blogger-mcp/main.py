@@ -152,8 +152,16 @@ def _oauth_flow(state: str | None = None) -> Flow:
             "redirect_uris": [os.environ["GOOGLE_REDIRECT_URI"]],
         }
     }
-    return Flow.from_client_config(client_config, scopes=SCOPES, state=state,
-                                   redirect_uri=os.environ["GOOGLE_REDIRECT_URI"])
+    # This is a confidential Google OAuth Web client. Do not request PKCE:
+    # the callback creates a new Flow instance and therefore has no verifier
+    # from the authorization request. Explicitly disable verifier generation.
+    return Flow.from_client_config(
+        client_config,
+        scopes=SCOPES,
+        state=state,
+        redirect_uri=os.environ["GOOGLE_REDIRECT_URI"],
+        autogenerate_code_verifier=False,
+    )
 
 
 def _sign_state(payload: str) -> str:
