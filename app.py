@@ -587,14 +587,33 @@ def quick_action():
 def health():
     result = {"status": "ok"}
     if session.get("is_owner"):
+        configured_db_path = (os.environ.get("DB_PATH") or "mustafa.db").strip()
+        data_mount = os.path.realpath("/var/data")
+        resolved_db_path = os.path.realpath(configured_db_path) if configured_db_path else ""
+        try:
+            on_persistent_mount = bool(
+                os.path.isabs(configured_db_path)
+                and os.path.commonpath([data_mount, resolved_db_path]) == data_mount
+                and resolved_db_path != data_mount
+            )
+        except (OSError, ValueError):
+            on_persistent_mount = False
+        gemini_key_count = len(get_gemini_api_keys())
         result.update({
             "time_yemen": get_yemen_dt().strftime("%Y-%m-%d %H:%M:%S"),
-            "gemini_key": bool(GEMINI_KEY),
+            "gemini_key": gemini_key_count > 0,
+            "gemini_key_count": gemini_key_count,
             "github_token": bool(GITHUB_TOKEN),
             "blog_id": bool((os.environ.get("BLOG_ID") or "").strip()),
             "blogger_refresh_token": bool((os.environ.get("BLOGGER_REFRESH_TOKEN") or "").strip()),
             "cloudflare_ai": bool((os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip() and (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip()),
-            "openrouter_free_key": bool((os.environ.get("OPENROUTER_API_KEY") or "").strip())
+            "openrouter_free_key": bool((os.environ.get("OPENROUTER_API_KEY") or "").strip()),
+            "secret_key_configured": bool((os.environ.get("SECRET_KEY") or "").strip()),
+            "storage": {
+                "backend": "sqlite",
+                "persistent": on_persistent_mount,
+                "warning": "" if on_persistent_mount else "قاعدة SQLite ليست على قرص دائم؛ قد تضيع المحادثات والمهام بعد إعادة تشغيل أو نشر الخدمة."
+            }
         })
     return jsonify(result)
 
