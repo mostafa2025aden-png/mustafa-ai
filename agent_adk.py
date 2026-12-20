@@ -272,6 +272,7 @@ def build_agent(model=None, mems="", hist=""):
         "7) Distinguish tool invocation from successful completion. A tool call alone is not proof of success; rely on its returned result. Do not say you tested, verified, opened, read, executed, published, or changed anything unless the corresponding tool returned evidence.\n"
         "8) Security accuracy: never describe strip(), character removal, or a blacklist as general-purpose sanitization or protection against SQL/HTML/JavaScript/command injection. Explain context-specific defenses: parameterized SQL, context-aware output encoding, strict allowlist validation, and safe process APIs. The Python tool is a restricted evaluator, not a fully isolated operating-system sandbox; do not claim otherwise.\n"
         "9) For an evaluation request, finish with a compact evidence table: task, exact tool called, returned evidence, outcome (pass/partial/fail). Mark tasks not actually attempted as not tested. Never replace execution with a hypothetical description.\n"
+        "10) Evidence discipline: the backend records both function-call events and function-response events. A tool name in the call list proves invocation only, never success. A task may be marked successful only when a matching response event exists, its returned content indicates success, and that content directly supports the specific task claim. If no response event exists, mark pending/partial or failed; if the tool returns an error or refusal, mark failed. Do not infer successful search, file reading, Python execution, Blogger access, or publishing from the user's request, the planned tool, or a correct-looking answer.\n"
         + extra
     )
 
@@ -302,6 +303,34 @@ def adk_mcp_test():
         return {"error": str(e)}
 
 
+def _tool_result_evidence(response):
+    """Return a conservative, non-sensitive status for one ADK function response."""
+    import json
+
+    if response is None:
+        return {"status": "missing", "summary": "لم تصل نتيجة أداة."}
+    payload = getattr(response, "response", response)
+    if isinstance(payload, (dict, list)):
+        try:
+            rendered = json.dumps(payload, ensure_ascii=False, default=str)
+        except Exception:
+            rendered = str(payload)
+        if isinstance(payload, dict) and any(
+            key in payload for key in ("error", "exception", "isError")
+        ):
+            return {"status": "error", "summary": rendered[:240]}
+    else:
+        rendered = str(payload)
+    compact = " ".join(rendered.split())
+    lowered = compact.lower()
+    failure_markers = (
+        "error:", "exception:", "تعذر", "فشل", "مرفوض", "تم رفض",
+        "غير متاح", "لم يتمكن", "لم أتمكن",
+    )
+    status = "error" if any(marker in lowered for marker in failure_markers) else "returned"
+    return {"status": status, "summary": compact[:240]}
+
+
 def _run_once(message, model, mems="", hist="", user="مصطفى"):
     import asyncio
     from google.adk.runners import InMemoryRunner
@@ -317,22 +346,48 @@ def _run_once(message, model, mems="", hist="", user="مصطفى"):
         )
         content = types.Content(role="user", parts=[types.Part(text=message)])
         reply = ""
-        used_tools = []
+        tool_calls = []
+        tool_results = []
         async for event in runner.run_async(
             user_id="owner", session_id=session.id, new_message=content
         ):
             try:
                 for call in event.get_function_calls():
-                    used_tools.append(call.name)
+                    tool_calls.append(call.name)
+            except Exception:
+                pass
+            try:
+                for result in event.get_function_responses():
+                    evidence = _tool_result_evidence(result)
+                    evidence["tool"] = getattr(result, "name", "unknown")
+                    tool_results.append(evidence)
             except Exception:
                 pass
             if event.is_final_response() and event.content and event.content.parts:
                 reply = "".join(
                     p.text for p in event.content.parts if getattr(p, "text", None)
                 )
+        trace = {
+            "calls": tool_calls,
+            "results": tool_results,
+            "call_count": len(tool_calls),
+            "result_count": len(tool_results),
+            "successful_results": sum(1 for item in tool_results if item["status"] == "returned"),
+            "failed_results": sum(1 for item in tool_results if item["status"] == "error"),
+        }
+        _get_media()["tool_trace"] = trace
         if reply:
-            proof = ", ".join(used_tools) if used_tools else "لا شيء"
+            proof = ", ".join(tool_calls) if tool_calls else "لا شيء"
+            result_proof = (
+                f"النتائج المستلمة: {len(tool_results)}؛ "
+                f"نتائج أعادت محتوى: {trace['successful_results']}؛ "
+                f"نتائج أخفقت: {trace['failed_results']}"
+            )
             reply = reply + "\n\n[الأدوات التي استدعيت فعلياً: " + proof + "]"
+            reply += "\n[" + result_proof + "]"
+            if len(tool_results) < len(tool_calls):
+                reply += "\n[تنبيه: بعض استدعاءات الأدوات لا تملك نتيجة مسجلة؛ لا تعتبر مكتملة.]"
+            reply += "\n[ملاحظة: استلام نتيجة لا يعني صحة كل ادعاء؛ يجب أن تطابق النتيجة المهمة المذكورة.]"
             reply = reply + "\n[النموذج: " + model + "]"
         return reply
 
