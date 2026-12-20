@@ -229,7 +229,7 @@ def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old
     pr_note = f" وطلب الدمج: {pr_url}" if pr_url else "؛ لم أتمكن من إنشاء/تحديد طلب دمج تلقائياً، لذا راجع الفرع يدوياً."
     return f"تم حفظ التعديل في الفرع المستقل {branch} دون المساس بـ main{backup_note}{pr_note}"
 
-from article_sanitizer import sanitize_article_html
+from article_sanitizer import sanitize_article_html, safe_article_url, safe_json_script_dumps
 
 
 def sanitize_and_enrich_article(title, html_content, image_url="", strict_len=True):
@@ -268,9 +268,10 @@ def sanitize_and_enrich_article(title, html_content, image_url="", strict_len=Tr
             "dateModified": iso_date,
             "author": {"@type": "Person", "name": "مصطفى عبدالله", "url": "https://mustafa-guides.blogspot.com"}
         }
-        if image_url and image_url.startswith("http"):
-            schema_obj["image"] = image_url
-        schema_script = f'\n<script type="application/ld+json">{json.dumps(schema_obj, ensure_ascii=False)}</script>'
+        safe_image_url = safe_article_url(image_url, image=True)
+        if safe_image_url:
+            schema_obj["image"] = safe_image_url
+        schema_script = f'\n<script type="application/ld+json">{safe_json_script_dumps(schema_obj)}</script>'
         cleaned = cleaned + schema_script
 
     return cleaned, ""
