@@ -26,7 +26,7 @@ def read_url(u):
         if r.status_code != 200:
             return f"تعذر فتح الرابط: HTTP {r.status_code}"
         t = re.sub(r"<(script|style).*?>.*?</\1>", "", r.text, flags=re.S)
-    clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", text)).strip()[:450]
+    clean = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", t)).strip()
         return clean[:5000] if len(clean) >= 400 else "تعذر استخراج محتوى نصي كافٍ من الرابط."
     except ValueError as e:
         return f"رفض فتح الرابط لأسباب أمنية: {e}"
@@ -98,7 +98,7 @@ def web_search(q):
 
 def make_tts(text):
     from gemini_keys import get_gemini_api_keys
-    clean = re.sub(r"\\s+", " ", re.sub(r"[^\\u0600-\\u06FF0-9\\s،؟.]", " ", text)).strip()[:450]
+    clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", text)).strip()[:450]
     if not clean:
         return ""
     os.makedirs("static/outputs", exist_ok=True)
