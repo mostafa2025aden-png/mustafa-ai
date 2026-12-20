@@ -1,6 +1,6 @@
 from python_tool import run_python
 from blogger_audit import blogger_audit as _run_blogger_audit
-import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64, json as _json
+import os, time, uuid, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64, json as _json
 from html.parser import HTMLParser
 from pypdf import PdfReader
 from PIL import Image, ImageDraw, ImageFont, features as _pil_features
@@ -100,7 +100,7 @@ def make_tts(text):
     from gemini_keys import get_gemini_api_keys
     clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", text)).strip()[:450]
     os.makedirs("static/outputs", exist_ok=True)
-    fn = f"tts_{int(time.time())}.mp3"
+    fn = f"tts_{uuid.uuid4().hex}.mp3"
     fp = os.path.join("static", "outputs", fn)
     
     success = False
@@ -156,24 +156,59 @@ def get_ar_font(size=46):
     return ImageFont.truetype(fp, size) if os.path.exists(fp) else ImageFont.load_default()
 
 def _upload_image_to_github(img_bytes, filename):
+    """Store generated media on a dedicated branch, never commit runtime assets to main."""
     gh_tok = (os.environ.get("GITHUB_TOKEN") or "").strip()
     if not gh_tok:
         return ""
     repo = "mostafa2025aden-png/mustafa-ai"
-    path = f"images/{filename}"
-    url = f"https://api.github.com/repos/{repo}/contents/{path}"
+    branch = (os.environ.get("MUSTAFA_AI_ASSET_BRANCH") or "media/generated-assets").strip()
+    safe_filename = os.path.basename(str(filename or ""))
+    if (
+        not branch
+        or branch.lower() in {"main", "master"}
+        or not re.fullmatch(r"[A-Za-z0-9._/-]{1,180}", branch)
+        or ".." in branch
+        or branch.endswith("/")
+        or not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", safe_filename)
+    ):
+        return ""
+    api_base = f"https://api.github.com/repos/{repo}"
     headers = {"Authorization": f"token {gh_tok}", "Accept": "application/vnd.github.v3+json"}
-    payload = {
-        "message": f"Add blog image {filename}",
-        "content": base64.b64encode(img_bytes).decode("utf-8")
-    }
     try:
-        r = requests.put(url, headers=headers, json=payload, timeout=25)
-        if r.status_code in (200, 201):
-            return f"https://cdn.jsdelivr.net/gh/{repo}@main/{path}"
+        branch_url = f"{api_base}/branches/{urllib.parse.quote(branch, safe='')}"
+        branch_res = requests.get(branch_url, headers=headers, timeout=15)
+        if branch_res.status_code == 404:
+            main_res = requests.get(f"{api_base}/branches/main", headers=headers, timeout=15)
+            if main_res.status_code != 200:
+                return ""
+            main_sha = (main_res.json().get("commit") or {}).get("sha")
+            if not main_sha:
+                return ""
+            create_res = requests.post(
+                f"{api_base}/git/refs",
+                headers=headers,
+                json={"ref": f"refs/heads/{branch}", "sha": main_sha},
+                timeout=15,
+            )
+            if create_res.status_code not in (200, 201, 422):
+                return ""
+            branch_res = requests.get(branch_url, headers=headers, timeout=15)
+        if branch_res.status_code != 200:
+            return ""
+        path = f"images/{safe_filename}"
+        url = f"{api_base}/contents/{urllib.parse.quote(path, safe='/')}"
+        payload = {
+            "message": f"Add generated blog image {safe_filename}",
+            "content": base64.b64encode(img_bytes).decode("utf-8"),
+            "branch": branch,
+        }
+        upload_res = requests.put(url, headers=headers, json=payload, timeout=25)
+        if upload_res.status_code in (200, 201):
+            return f"https://cdn.jsdelivr.net/gh/{repo}@{branch}/{path}"
     except Exception:
         pass
     return ""
+
 
 def _get_arabic_font(size=46):
     candidates = [
@@ -344,7 +379,7 @@ def make_image(prompt, overlay_text="", width=1200, height=675):
     from gemini_keys import get_gemini_api_keys
     os.makedirs("static/outputs", exist_ok=True)
     ts = int(time.time())
-    fn = f"img_{ts}.jpg"
+    fn = f"img_{ts}_{uuid.uuid4().hex[:12]}.jpg"
     fp = os.path.join("static", "outputs", fn)
 
     lower_prompt = (prompt or "").lower()
@@ -460,16 +495,16 @@ def make_video(script, prompt):
     os.makedirs("static/outputs", exist_ok=True)
     ts = int(time.time())
     clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", script)).strip()
-    aud = os.path.join("static", "outputs", f"tmp_a_{ts}.mp3")
-    vname = f"vid_{ts}.mp4"
+    job_tag = uuid.uuid4().hex[:12]\n    aud = os.path.join("static", "outputs", f"tmp_a_{job_tag}.mp3")
+    vname = f"vid_{ts}_{uuid.uuid4().hex[:12]}.mp4"
     vpath = os.path.join("static", "outputs", vname)
     p = "image." + "pollinations." + "ai/prompt"
     subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", aud], check=True)
     clips, temps = [], [aud]
     angles = ["cinematic wide shot", "dynamic close up", "dramatic lighting angle"]
     for i, ang in enumerate(angles):
-        ip = os.path.join("static", "outputs", f"tmp_i_{ts}_{i}.jpg")
-        cp = os.path.join("static", "outputs", f"tmp_c_{ts}_{i}.mp4")
+        ip = os.path.join("static", "outputs", f"tmp_i_{job_tag}_{i}.jpg")
+        cp = os.path.join("static", "outputs", f"tmp_c_{job_tag}_{i}.mp4")
         temps.extend([ip, cp])
         r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:45])}%20{urllib.parse.quote(ang)}?width=1024&height=1024&nologo=true&seed={ts+i*7}", headers=H, timeout=60)
         if r.status_code != 200 or len(r.content) < 1024:
@@ -479,7 +514,7 @@ def make_video(script, prompt):
         vf = "scale=1024:1024,zoompan=z='min(zoom+0.0015,1.15)':d=75:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1024x1024"
         subprocess.run([FFMPEG, "-y", "-i", ip, "-vf", vf, "-t", "2.5", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", cp], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         clips.append(cp)
-    lf = os.path.join("static", "outputs", f"tmp_l_{ts}.txt")
+    lf = os.path.join("static", "outputs", f"tmp_l_{job_tag}.txt")
     temps.append(lf)
     with open(lf, "w", encoding="utf-8") as list_file:
         list_file.writelines([f"file '{os.path.abspath(c)}'\n" for c in clips])
