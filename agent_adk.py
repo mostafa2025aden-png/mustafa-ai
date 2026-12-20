@@ -355,11 +355,16 @@ def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مص
     with _GEMINI_KEY_LOCK:
         previous_google_key = os.environ.get("GOOGLE_API_KEY")
         last_error = ""
-        quota_error = ""
+        quota_errors = []
         try:
-            for key_index, api_key in enumerate(api_keys, start=1):
-                os.environ["GOOGLE_API_KEY"] = api_key
-                for model in MODELS:
+            # Try each model once per credential set. If a model reports quota
+            # exhaustion, stop rotating keys for that same model: Google quotas
+            # are project/model scoped, so another key from the same project
+            # cannot restore the exhausted model quota.
+            for model in MODELS:
+                model_quota_error = ""
+                for key_index, api_key in enumerate(api_keys, start=1):
+                    os.environ["GOOGLE_API_KEY"] = api_key
                     print(f"[GEMINI_USAGE] source=adk:{source} event=attempt model={model} key_tag={_gemini_key_tag(api_key)} key_index={key_index}")
                     try:
                         text, media = _run_once(message, model, mems=mems, hist=hist, user=user)
@@ -369,17 +374,22 @@ def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مص
                         last_error = "empty_reply"
                     except Exception as exc:
                         last_error = f"{type(exc).__name__}: {str(exc).replace(api_key, '[redacted]')[:240]}"
-                        if _is_quota_error(last_error) and not quota_error:
-                            quota_error = last_error
-                        print(f"[GEMINI_USAGE] source=adk:{source} event=error model={model} key_tag={_gemini_key_tag(api_key)} quota={_is_quota_error(last_error)} error={last_error[:180]}")
-                        continue
+                        is_quota = _is_quota_error(last_error)
+                        print(f"[GEMINI_USAGE] source=adk:{source} event=error model={model} key_tag={_gemini_key_tag(api_key)} quota={is_quota} error={last_error[:180]}")
+                        if is_quota:
+                            model_quota_error = last_error
+                            break
+                if model_quota_error:
+                    quota_errors.append(model_quota_error)
         finally:
             if previous_google_key is None:
                 os.environ.pop("GOOGLE_API_KEY", None)
             else:
                 os.environ["GOOGLE_API_KEY"] = previous_google_key
-    # Preserve quota/rate-limit failures even if a later fallback model returns a different error.
-    return {"error": quota_error or last_error or "تعذر الاتصال بجميع مفاتيح Gemini المتاحة."}
+
+    # Preserve the first quota error for the caller while allowing each distinct
+    # fallback model one attempt; never repeat the same exhausted model per key.
+    return {"error": quota_errors[0] if quota_errors else last_error or "تعذر الاتصال بجميع مفاتيح Gemini المتاحة."}
 
 
 def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mime=None, source="unknown"):
