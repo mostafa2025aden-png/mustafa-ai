@@ -42,6 +42,32 @@ class ToolResultEvidenceTests(unittest.TestCase):
         self.assertEqual(result["status"], "verified_success")
         self.assertEqual(result["summary"], "انتهى التنفيذ.")
 
+    def test_structured_tool_name_must_match_invoked_tool(self):
+        import json
+        payload = json.dumps({
+            "tool": "manage_blogger",
+            "success": True,
+            "status": "success",
+            "summary": "تم النشر.",
+            "result": "private result",
+        }, ensure_ascii=False)
+        result = _tool_result_evidence(payload, expected_tool="search_web")
+        self.assertEqual(result["status"], "error")
+        self.assertIn("لا يطابق", result["summary"])
+        self.assertNotIn("private result", result["summary"])
+
+    def test_structured_tool_name_match_can_be_verified(self):
+        import json
+        payload = json.dumps({
+            "tool": "search_web",
+            "success": True,
+            "status": "success",
+            "summary": "أعيدت نتائج بحث.",
+            "result": "private result",
+        }, ensure_ascii=False)
+        result = _tool_result_evidence(payload, expected_tool="search_web")
+        self.assertEqual(result["status"], "verified_success")
+
     def test_structured_tool_failure_is_error(self):
         import json
         payload = json.dumps({
