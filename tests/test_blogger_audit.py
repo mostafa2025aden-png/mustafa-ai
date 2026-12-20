@@ -1,6 +1,8 @@
+import os
 import unittest
+from unittest.mock import Mock, patch
 
-from blogger_audit import analyze_blogger_posts, format_blogger_audit_report
+from blogger_audit import analyze_blogger_posts, blogger_audit, format_blogger_audit_report
 
 
 class BloggerAuditTests(unittest.TestCase):
@@ -24,6 +26,18 @@ class BloggerAuditTests(unittest.TestCase):
         self.assertEqual(report["total"], 0)
         self.assertEqual(report["average_words"], 0)
         self.assertIn("عدد المقالات", format_blogger_audit_report([]))
+
+    @patch.dict(os.environ, {"BLOG_ID": "test-blog"}, clear=True)
+    def test_fetches_all_pages_before_reporting(self):
+        first = Mock(status_code=200)
+        first.json.return_value = {"items": [{"id": "1", "title": "مقال أول طويل للاختبار", "content": "<h2>عنوان</h2>"}], "nextPageToken": "next"}
+        second = Mock(status_code=200)
+        second.json.return_value = {"items": [{"id": "2", "title": "مقال ثان طويل للاختبار", "content": "<h2>عنوان</h2>"}]}
+        with patch("blogger_audit.requests.get", side_effect=[first, second]) as get:
+            report = blogger_audit(lambda: ("token", None))
+        self.assertIn("عدد المقالات التي جرى جلبها وتحليل محتواها: 2", report)
+        self.assertEqual(get.call_count, 2)
+        self.assertEqual(get.call_args.kwargs["params"]["pageToken"], "next")
 
     def test_ignores_script_and_style_text(self):
         content = "<script>" + ("hidden " * 500) + "</script><style>fake</style><p>قصير</p><h2>عنوان</h2>"
