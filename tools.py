@@ -495,7 +495,8 @@ def make_video(script, prompt):
     os.makedirs("static/outputs", exist_ok=True)
     ts = int(time.time())
     clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", script)).strip()
-    job_tag = uuid.uuid4().hex[:12]\n    aud = os.path.join("static", "outputs", f"tmp_a_{job_tag}.mp3")
+    job_tag = uuid.uuid4().hex[:12]
+    aud = os.path.join("static", "outputs", f"tmp_a_{job_tag}.mp3")
     vname = f"vid_{ts}_{uuid.uuid4().hex[:12]}.mp4"
     vpath = os.path.join("static", "outputs", vname)
     p = "image." + "pollinations." + "ai/prompt"
