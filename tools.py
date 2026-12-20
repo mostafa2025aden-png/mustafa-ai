@@ -533,15 +533,24 @@ def _build_blogger_image_html(image_src, title=""):
     src = str(image_src or "").strip()
     if not src:
         return "", None
-    if any(ord(ch) < 32 for ch in src):
+    if any(ord(ch) < 32 for ch in src) or any(ch in src for ch in ('"', "'", "<", ">", "\\\\")):
         return "", "رابط الصورة يحتوي محارف غير مسموحة."
     if src.lower().startswith("data:"):
-        if not re.fullmatch(
-            r"data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}",
+        match = re.fullmatch(
+            r"data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})",
             src,
             flags=re.IGNORECASE,
-        ):
+        )
+        if not match:
             return "", "صيغة الصورة المضمنة غير مسموحة."
+        try:
+            raw = base64.b64decode(match.group(2), validate=True)
+            image = Image.open(io.BytesIO(raw))
+            if image.format.lower() not in ("png", "jpeg", "webp"):
+                return "", "نوع الصورة المضمنة غير مدعوم."
+            image.verify()
+        except Exception:
+            return "", "بيانات الصورة المضمنة تالفة أو غير صالحة."
     else:
         try:
             parsed = urllib.parse.urlsplit(src)
