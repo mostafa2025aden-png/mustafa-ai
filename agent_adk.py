@@ -304,41 +304,36 @@ def adk_mcp_test():
 
 
 def _tool_result_evidence(response):
-    """Classify tool output without treating arbitrary returned text as proof of success."""
-    import json
-
+    """Classify tool output without exposing returned private content in the evidence ledger."""
     if response is None:
         return {"status": "missing", "summary": "لم تصل نتيجة أداة."}
     payload = getattr(response, "response", response)
     explicit_success = False
     if isinstance(payload, dict):
         if any(payload.get(key) for key in ("error", "exception", "isError")):
-            rendered = json.dumps(payload, ensure_ascii=False, default=str)
-            return {"status": "error", "summary": " ".join(rendered.split())[:180]}
+            return {"status": "error", "summary": "أعادت الأداة إشارة خطأ."}
         explicit_success = (
             payload.get("success") is True
             or payload.get("ok") is True
             or str(payload.get("status", "")).strip().lower() in ("success", "succeeded", "ok")
         )
         candidate = payload.get("result", payload)
-        rendered = json.dumps(candidate, ensure_ascii=False, default=str) if isinstance(candidate, (dict, list)) else str(candidate)
+        if isinstance(candidate, dict):
+            summary = "بيانات منظمة؛ الحقول: " + ", ".join(str(key)[:32] for key in list(candidate)[:8])
+        elif isinstance(candidate, (list, tuple)):
+            summary = f"قائمة بيانات؛ العناصر: {len(candidate)}."
+        else:
+            summary = f"نص مستلم؛ الطول: {len(str(candidate))} حرفاً."
     elif isinstance(payload, (list, tuple)):
-        rendered = json.dumps(payload, ensure_ascii=False, default=str)
+        summary = f"قائمة بيانات؛ العناصر: {len(payload)}."
     else:
-        rendered = str(payload)
-    compact = " ".join(rendered.split())
-    lowered = compact.lower()
-    failure_markers = (
-        "error:", "exception:", "تعذر", "فشل", "مرفوض", "تم رفض",
-        "غير متاح", "لم يتمكن", "لم أتمكن",
-    )
-    if any(marker in lowered for marker in failure_markers):
-        status = "error"
-    elif explicit_success:
+        summary = f"نص مستلم؛ الطول: {len(str(payload))} حرفاً."
+    if explicit_success:
         status = "verified_success"
+        summary = "إشارة نجاح صريحة من بنية الأداة."
     else:
         status = "returned_unverified"
-    return {"status": status, "summary": compact[:180]}
+    return {"status": status, "summary": summary[:180]}
 
 
 def _run_once(message, model, mems="", hist="", user="مصطفى"):
