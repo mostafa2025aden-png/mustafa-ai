@@ -393,13 +393,36 @@ def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mi
         except Exception as e:
             adk_error = str(e)
 
-    # Both agents use the same Gemini API credentials. Falling back after a
-    # quota-exhaustion response only repeats billable/quota-consuming attempts.
+    # After Gemini quota exhaustion, try an explicitly configured zero-priced
+    # OpenRouter free-model router. It is text-only and does not claim tool execution.
+    if not img_b64 and (_is_quota_error(adk_error) or "لم يتم ضبط أي مفتاح Gemini" in adk_error):
+        try:
+            from free_model_fallback import run_free_text_fallback
+            alternate = run_free_text_fallback(
+                prompt, mems=mems, hist=hist, user=user, source=source
+            )
+            if alternate.get("reply"):
+                return (
+                    alternate["reply"] + "\\n\\n[النموذج الاحتياطي: OpenRouter Free]",
+                    {},
+                )
+            alternate_error = str(alternate.get("error") or "unknown")
+        except Exception as exc:
+            alternate_error = type(exc).__name__
+        if _is_quota_error(adk_error):
+            return (
+                "توقفت Gemini بسبب نفاد الحصة، وتعذر استخدام النموذج الاحتياطي المجاني. "
+                "لم أكرر استدعاءات Gemini حتى لا أهدر محاولات إضافية. "
+                "تفاصيل الاحتياطي: " + alternate_error[:180],
+                {},
+            )
+
+    # Both Gemini agents share the same credentials; do not retry Gemini on quota errors.
     if _is_quota_error(adk_error):
         return (
             "توقفت المهمة لأن حصة Gemini المجانية لهذا النموذج/المشروع استُنفدت. "
             "لم أكرر الاتصال عبر الوكيل القديم حتى لا أستهلك محاولات إضافية. "
-            "جرّب بعد تجدد الحصة أو اربط مفتاحاً من مشروع Google مختلف بحصة متاحة.",
+            "أضف مفتاح OPENROUTER_API_KEY لاستخدام مسار مجاني احتياطي، أو جرّب بعد تجدد الحصة.",
             {},
         )
 
