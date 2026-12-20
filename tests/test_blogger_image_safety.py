@@ -14,7 +14,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 class _FakeImage:
     def __init__(self, raw):
         self.raw = raw
-        self.format = "PNG" if raw.startswith(b"\\x89PNG\\r\\n\\x1a\\n") else "UNKNOWN"
+        self.format = "PNG" if raw.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])) else "UNKNOWN"
 
     def verify(self):
         if self.format == "UNKNOWN":
