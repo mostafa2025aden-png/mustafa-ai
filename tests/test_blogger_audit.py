@@ -1,6 +1,6 @@
 import unittest
 
-from tools import analyze_blogger_posts, format_blogger_audit_report
+from blogger_audit import analyze_blogger_posts, format_blogger_audit_report
 
 
 class BloggerAuditTests(unittest.TestCase):
