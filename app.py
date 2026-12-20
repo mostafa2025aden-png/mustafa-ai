@@ -443,7 +443,7 @@ def background_worker(job_id, full_msg, u, mems, hist, b64, mime):
     try:
         update_task(job_id, "running", progress=5)
         rp, media = __import__("agent_adk").chat_with_fallback(
-            full_msg, run_agent, u, mems, hist, b64, mime
+            full_msg, run_agent, u, mems, hist, b64, mime, source="web_chat_background"
         )
         media = media if isinstance(media, dict) else {}
         mtype = "video" if media.get("video") else ("image" if media.get("image") else "")
@@ -766,7 +766,7 @@ def chat():
             "status": "pending",
         })
     db.close()
-    rp, media = __import__("agent_adk").chat_with_fallback(full_msg, run_agent, u, mems, hist, b64, mime, source="web_chat_background")
+    rp, media = __import__("agent_adk").chat_with_fallback(full_msg, run_agent, u, mems, hist, b64, mime, source="web_chat")
     audio_url = ""
     if "[VOICE_CALL]" in msg:
         clean_rp = re.sub(r'[*_#`~>\[\]()]+', '', rp).strip()
