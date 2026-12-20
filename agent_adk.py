@@ -347,7 +347,7 @@ def _is_quota_error(error_text):
     ))
 
 
-def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مصطفى") -> dict:
+def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مصطفى", source: str = "unknown") -> dict:
     api_keys = get_gemini_api_keys()
     if not api_keys:
         return {"error": "لم يتم ضبط أي مفتاح Gemini API في متغيرات البيئة."}
@@ -359,16 +359,16 @@ def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مص
             for key_index, api_key in enumerate(api_keys, start=1):
                 os.environ["GOOGLE_API_KEY"] = api_key
                 for model in MODELS:
-                    print(f"[GEMINI_USAGE] source=adk event=attempt model={model} key_tag={_gemini_key_tag(api_key)} key_index={key_index}")
+                    print(f"[GEMINI_USAGE] source=adk:{source} event=attempt model={model} key_tag={_gemini_key_tag(api_key)} key_index={key_index}")
                     try:
                         text, media = _run_once(message, model, mems=mems, hist=hist, user=user)
-                        print(f"[GEMINI_USAGE] source=adk event=result model={model} key_tag={_gemini_key_tag(api_key)} outcome={'success' if text else 'empty_reply'}")
+                        print(f"[GEMINI_USAGE] source=adk:{source} event=result model={model} key_tag={_gemini_key_tag(api_key)} outcome={'success' if text else 'empty_reply'}")
                         if text:
                             return {"reply": text, "media": media}
                         last_error = "empty_reply"
                     except Exception as exc:
                         last_error = f"{type(exc).__name__}: {str(exc).replace(api_key, '[redacted]')[:240]}"
-                        print(f"[GEMINI_USAGE] source=adk event=error model={model} key_tag={_gemini_key_tag(api_key)} quota={_is_quota_error(last_error)} error={last_error[:180]}")
+                        print(f"[GEMINI_USAGE] source=adk:{source} event=error model={model} key_tag={_gemini_key_tag(api_key)} quota={_is_quota_error(last_error)} error={last_error[:180]}")
                         continue
         finally:
             if previous_google_key is None:
@@ -378,11 +378,11 @@ def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مص
     return {"error": last_error or "تعذر الاتصال بجميع مفاتيح Gemini المتاحة."}
 
 
-def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mime=None):
+def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mime=None, source="unknown"):
     adk_error = ""
     if not img_b64:
         try:
-            result = run_adk_chat(prompt, mems=mems, hist=hist, user=user)
+            result = run_adk_chat(prompt, mems=mems, hist=hist, user=user, source=source)
             if result.get("reply"):
                 return result["reply"], result.get("media") or {}
             adk_error = str(result.get("error", "unknown"))
@@ -399,7 +399,7 @@ def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mi
             {},
         )
 
-    reply, media = old_run_agent(prompt, user, mems, hist, img_b64=img_b64, mime=mime)
+    reply, media = old_run_agent(prompt, user, mems, hist, img_b64=img_b64, mime=mime, usage_source=f"{source}_fallback")
     if adk_error and isinstance(reply, str):
         reply = reply + "\n\n[الوكيل الجديد فشل، فتمت تجربة الوكيل القديم. السبب: " + adk_error[:300] + "]"
     return reply, media
