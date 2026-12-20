@@ -1,5 +1,6 @@
 """Small allowlist HTML sanitizer for AI-generated Blogger article markup."""
 import html
+import json
 import re
 import urllib.parse
 from html.parser import HTMLParser
@@ -43,6 +44,23 @@ def _safe_url(value, image=False):
         return raw
     except (TypeError, ValueError):
         return ""
+
+
+def safe_article_url(value, image=False):
+    """Public wrapper for article URL validation."""
+    return _safe_url(value, image=image)
+
+
+def safe_json_script_dumps(value):
+    """Serialize JSON safely inside an HTML script element."""
+    return (
+        json.dumps(value, ensure_ascii=False)
+        .replace("&", "\\\\u0026")
+        .replace("<", "\\\\u003c")
+        .replace(">", "\\\\u003e")
+        .replace("\\u2028", "\\\\u2028")
+        .replace("\\u2029", "\\\\u2029")
+    )
 
 
 def _safe_style(value):
