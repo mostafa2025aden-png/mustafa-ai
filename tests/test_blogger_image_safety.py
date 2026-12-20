@@ -2,6 +2,9 @@ import ast
 import pathlib
 import re
 import html
+import base64
+import io
+from PIL import Image
 import urllib.parse
 import unittest
 
@@ -19,7 +22,7 @@ class BloggerImageSafetyTests(unittest.TestCase):
             if isinstance(node, ast.FunctionDef) and node.name == "_build_blogger_image_html"
         )
         isolated = ast.Module(body=[function], type_ignores=[])
-        namespace = {"re": re, "html": html, "urllib": urllib}
+        namespace = {"re": re, "html": html, "urllib": urllib, "base64": base64, "io": io, "Image": Image}
         exec(compile(ast.fix_missing_locations(isolated), "tools.py", "exec"), namespace)
         cls.build = staticmethod(namespace["_build_blogger_image_html"])
 
@@ -43,9 +46,9 @@ class BloggerImageSafetyTests(unittest.TestCase):
             self.assertIsNotNone(error)
 
     def test_accepts_valid_image_data_uri(self):
-        block, error = self.build("data:image/png;base64,aGVsbG8=", "صورة")
+        block, error = self.build("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=", "صورة")
         self.assertIsNone(error)
-        self.assertIn("data:image/png;base64,aGVsbG8=", block)
+        self.assertIn("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=", block)
 
 
 if __name__ == "__main__":
