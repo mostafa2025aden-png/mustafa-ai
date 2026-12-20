@@ -1,0 +1,39 @@
+import unittest
+
+from tools import analyze_blogger_posts, format_blogger_audit_report
+
+
+class BloggerAuditTests(unittest.TestCase):
+    def test_detects_duplicates_and_common_seo_issues(self):
+        posts = [
+            {"id": "1", "title": "عنوان عربي طويل بما يكفي لاختبار السيو", "labels": ["تقنية"],
+             "content": "<h2>قسم</h2><p>" + ("كلمة " * 310) + "</p><img src='a.jpg' alt='صورة'>"},
+            {"id": "2", "title": "عنوان عربي طويل بما يكفي لاختبار السيو", "labels": [],
+             "content": "<p>مقال قصير</p><img src='b.jpg'>"},
+        ]
+        report = analyze_blogger_posts(posts)
+        self.assertEqual(report["total"], 2)
+        self.assertEqual(len(report["duplicates"]), 1)
+        self.assertEqual(len(report["issues"]["محتوى أقل من 300 كلمة"]), 1)
+        self.assertEqual(len(report["issues"]["بدون تصنيفات"]), 1)
+        self.assertEqual(len(report["issues"]["بدون عنوان فرعي H2"]), 1)
+        self.assertEqual(len(report["issues"]["صور بلا نص بديل ALT"]), 1)
+
+    def test_empty_posts_report_is_safe(self):
+        report = analyze_blogger_posts([])
+        self.assertEqual(report["total"], 0)
+        self.assertEqual(report["average_words"], 0)
+        self.assertIn("عدد المقالات", format_blogger_audit_report([]))
+
+    def test_ignores_script_and_style_text(self):
+        content = "<script>" + ("hidden " * 500) + "</script><style>fake</style><p>قصير</p><h2>عنوان</h2>"
+        report = analyze_blogger_posts([{
+            "title": "عنوان تجريبي طويل لاختبار استبعاد النص البرمجي",
+            "labels": ["اختبار"],
+            "content": content,
+        }])
+        self.assertEqual(report["total_words"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
