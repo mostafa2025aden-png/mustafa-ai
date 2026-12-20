@@ -3,6 +3,7 @@ from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
 from gemini_keys import get_gemini_api_keys
 from task_store import create_task, get_task, update_task
+from integration_status import integration_credential_status
 from blogger_audit import confirmed_blogger_action
 from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, blogger_audit, gsc_inspector, render_manager, phone_bridge, facebook_manager, google_bridge
 
@@ -643,6 +644,7 @@ def health():
             "gemini_key": gemini_key_count > 0,
             "gemini_key_count": gemini_key_count,
             "github_token": bool(GITHUB_TOKEN),
+            "integrations": integration_credential_status(),
             "blog_id": bool((os.environ.get("BLOG_ID") or "").strip()),
             "blogger_refresh_token": bool((os.environ.get("BLOGGER_REFRESH_TOKEN") or "").strip()),
             "cloudflare_ai": bool((os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip() and (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip()),

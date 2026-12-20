@@ -179,8 +179,11 @@ async function checkSystemHealth(){
   const b=appendBubble('ai','⏳ جاري فحص حالة النظام...');
   try{
     const r=await fetch('/health');const d=await r.json();
-    const storage=d.storage||{};
-    b.innerHTML=formatMD(`**🩺 تقرير فحص النظام (/health)**\n- الحالة: **${d.status}**\n- توقيت اليمن: **${d.time_yemen}**\n- مفاتيح Gemini المهيأة: ${d.gemini_key?'✅':'❌'} (${d.gemini_key_count??0})\n- مفتاح GitHub: ${d.github_token?'✅':'❌'}\n- معرف المدونة: ${d.blog_id?'✅':'❌'}\n- توكن بلوجر: ${d.blogger_refresh_token?'✅':'❌'}\n- Cloudflare AI للصور: ${d.cloudflare_ai?'✅ مفعّل':'⚪ غير مفعّل (يعمل بـ Gemini)'}\n- النموذج الاحتياطي المجاني OpenRouter: ${d.openrouter_free_key?'✅ المفتاح موجود':'⏳ بانتظار إضافة المفتاح'}\n- مفتاح الجلسة الثابت: ${d.secret_key_configured?'✅ مهيأ':'⚠️ غير مهيأ؛ قد تنتهي جلسة المالك بعد إعادة التشغيل'}\n- التخزين: ${storage.persistent?'✅ SQLite على مسار قرص دائم':'⚠️ SQLite محلي غير دائم'}\n${storage.warning||'المحادثات والمهام محفوظة على مسار دائم.'}`);
+    const storage=d.storage||{}, integrations=d.integrations||{};
+    const labels={github:'GitHub',render:'Render',blogger:'Blogger',search_console:'Google Search Console',google_cloud_gemini:'Google Cloud / Gemini',cloudflare:'Cloudflare',huggingface:'Hugging Face',openrouter:'OpenRouter',telegram:'Telegram',google_analytics:'Google Analytics',google_drive:'Google Drive',gmail:'Gmail',youtube:'YouTube'};
+    const stateLabel=s=>s==='credentials_present'?'بيانات الربط موجودة — يلزم اختبار الاتصال':s==='incomplete'?'إعداد غير مكتمل':'غير مهيأ';
+    const lines=Object.entries(labels).map(([k,label])=>'- '+label+': '+stateLabel((integrations[k]||{}).status)).join('\n');
+    b.innerHTML=formatMD(`**🩺 تقرير فحص النظام (/health)**\n- الحالة: **${d.status}**\n- توقيت اليمن: **${d.time_yemen}**\n- مفاتيح Gemini المهيأة: ${d.gemini_key?'✅':'❌'} (${d.gemini_key_count??0})\n\n**حالة التكاملات (وجود الإعدادات لا يعني نجاح الاتصال):**\n${lines}\n- توليد صور Gemini المدفوع: ${integrations.paid_gemini_image_generation_enabled?'مسموح بالإعداد':'متوقف افتراضياً'}\n- فيديو Cloudflare المدفوع: ${(integrations.cloudflare||{}).paid_video_enabled?'مسموح بالإعداد':'متوقف افتراضياً'}\n\n- مفتاح الجلسة الثابت: ${d.secret_key_configured?'✅ مهيأ':'⚠️ غير مهيأ'}\n- التخزين: ${storage.persistent?'✅ SQLite على مسار قرص دائم':'⚠️ SQLite محلي غير دائم'}\n${storage.warning||'المحادثات والمهام محفوظة على مسار دائم.'}`);
   }catch(e){b.textContent='⚠️ تعذر فحص /health الآن.';}
 }
 function showAttached(){

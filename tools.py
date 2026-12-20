@@ -732,6 +732,8 @@ def blogger_manager(action, title="", content="", labels="", post_id="", image_u
         return f"خطأ في تنفيذ عملية Blogger API: {e}"
 
 def gsc_inspector(action, page_url=""):
+    if action == "sitemap":
+        return "تم إيقاف إرسال خريطة الموقع في هذا المسار؛ هذه عملية تعديل وتتطلب موافقة صريحة واختبار صلاحيات منفصل."
     access_token, err = _get_blogger_token()
     if err:
         return err
