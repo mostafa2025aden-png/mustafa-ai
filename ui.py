@@ -35,6 +35,7 @@ header{background:var(--bg-sidebar);border-bottom:1px solid var(--border-color);
 .msg-action:hover{background:#1e293b;color:var(--accent);border-color:var(--border-color)}
 .msg-action[aria-pressed="true"]{color:#38bdf8;background:rgba(56,189,248,.12)}
 .msg-action:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.code-block{position:relative;padding-top:42px!important}.code-copy{position:absolute;top:6px;right:6px;background:#1e293b;color:var(--accent);border:1px solid var(--border-color);border-radius:7px;padding:4px 8px;font-size:11px;cursor:pointer}.code-block code{display:block;white-space:pre;overflow-x:auto}
 .tts-btn{background:#1e293b;color:var(--accent);border:1px solid var(--border-color);padding:5px 11px;border-radius:8px;font-size:12px;margin-top:10px;cursor:pointer;font-weight:600}
 .input-container{background:var(--bg-sidebar);border-top:1px solid var(--border-color);padding:10px 12px;display:flex;flex-direction:column;gap:8px;width:100%;max-width:900px;margin:0 auto}
 form#bar{display:flex;align-items:flex-end;gap:8px;background:var(--bg-app);border:1px solid var(--border-color);border-radius:16px;padding:6px 8px}
@@ -131,7 +132,7 @@ form#bar{display:flex;align-items:flex-end;gap:8px;background:var(--bg-app);bord
 <script>
 function formatMD(t){
   let s=t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  s=s.replace(/```[\w]*\n([\s\S]*?)```/g,'<pre>$1</pre>');
+  s=s.replace(/```[\w-]*\n([\s\S]*?)```/g,'<pre class="code-block"><button type="button" class="code-copy" onclick="copyCode(this)">📋 نسخ الكود</button><code>$1</code></pre>');
   s=s.replace(/^### (.*$)/gm,'<h3>$1</h3>');
   s=s.replace(/^## (.*$)/gm,'<h3>$1</h3>');
   s=s.replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>');
@@ -140,7 +141,8 @@ function formatMD(t){
 }
 document.querySelectorAll('.md-content').forEach(el=>{el.innerHTML=formatMD(el.textContent);});
 const chatBox=document.getElementById('chat');
-function messageText(msg){const content=msg.querySelector('.md-content')||msg.querySelector(':scope > div');return content?(content.innerText||content.textContent||'').trim():'';}
+function messageText(msg){const content=msg.querySelector('.md-content')||msg.querySelector(':scope > div');if(!content)return '';const clone=content.cloneNode(true);clone.querySelectorAll('.code-copy').forEach(el=>el.remove());return (clone.innerText||clone.textContent||'').trim();}
+async function copyCode(button){const code=button.parentElement.querySelector('code');const value=code?(code.innerText||code.textContent||''):'';try{if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(value);else{const area=document.createElement('textarea');area.value=value;area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();document.execCommand('copy');area.remove();}button.textContent='✅ تم النسخ';setTimeout(()=>button.textContent='📋 نسخ الكود',1400);}catch(e){button.textContent='⚠️ تعذر النسخ';}}
 let activeSpeechButton=null;
 function stopMessageSpeech(){if('speechSynthesis' in window)speechSynthesis.cancel();if(activeSpeechButton){activeSpeechButton.textContent='🔊 استماع';activeSpeechButton=null;}}
 function speakMessage(button){const msg=button.closest('.msg');const txt=messageText(msg);if(!txt||!('speechSynthesis' in window))return;stopMessageSpeech();const utterance=new SpeechSynthesisUtterance(txt);utterance.lang='ar-SA';const voice=speechSynthesis.getVoices().find(v=>v.lang&&v.lang.toLowerCase().startsWith('ar'));if(voice)utterance.voice=voice;activeSpeechButton=button;button.textContent='⏸️ جارٍ القراءة';utterance.onend=utterance.onerror=()=>{if(activeSpeechButton===button){button.textContent='🔊 استماع';activeSpeechButton=null;}};speechSynthesis.speak(utterance);}
