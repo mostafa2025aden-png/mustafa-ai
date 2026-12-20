@@ -431,12 +431,12 @@ def seo_audit(post_id: str | None = None, blog_id: str | None = None,
         content = post.get("content", "") or ""
         title = post.get("title", "") or ""
         description = post.get("searchDescription", "") or ""
-        h1_count = len(re.findall(r"<h1\\b", content, flags=re.I))
-        headings = len(re.findall(r"<h[1-6]\\b", content, flags=re.I))
-        images = re.findall(r"<img\\b[^>]*>", content, flags=re.I)
-        missing_alt = sum(1 for tag in images if not re.search(r"\\balt\\s*=", tag, flags=re.I))
-        links = len(re.findall(r"<a\\b[^>]*href\\s*=", content, flags=re.I))
-        word_count = len(re.findall(r"\\b[\\w'-]+\\b", re.sub(r"<[^>]+>", " ", content)))
+        h1_count = len(re.findall(r"<h1\b", content, flags=re.I))
+        headings = len(re.findall(r"<h[1-6]\b", content, flags=re.I))
+        images = re.findall(r"<img\b[^>]*>", content, flags=re.I)
+        missing_alt = sum(1 for tag in images if not re.search(r"\balt\s*=", tag, flags=re.I))
+        links = len(re.findall(r"<a\b[^>]*href\s*=", content, flags=re.I))
+        word_count = len(re.findall(r"\b[\w'-]+\b", re.sub(r"<[^>]+>", " ", content)))
         issues = []
         if not title: issues.append("missing_title")
         elif len(title) < 30 or len(title) > 65: issues.append("title_length_outside_30_65")
