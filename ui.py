@@ -267,8 +267,8 @@ async function sendMsg(e){
 </script>
 <div id="liveVoiceModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:300;align-items:center;justify-content:center;flex-direction:column;gap:20px;padding:20px">
   <div style="background:var(--bg-sidebar);border:1px solid var(--border-color);border-radius:20px;padding:30px;max-width:400px;width:100%;text-align:center;display:flex;flex-direction:column;gap:15px;box-shadow:0 10px 25px rgba(0,0,0,0.5)">
-    <h3 style="color:var(--accent);font-size:20px">🎙️ المحادثة الصوتية الحية</h3>
-    <div id="liveStatus" style="color:var(--text-muted);font-size:15px;min-height:50px;display:flex;align-items:center;justify-content:center">جاري الاتصال بالمكالمة الصوتية...</div>
+    <h3 style="color:var(--accent);font-size:20px">🎙️ المحادثة الصوتية عبر المتصفح</h3>
+    <div id="liveStatus" style="color:var(--text-muted);font-size:15px;min-height:50px;display:flex;align-items:center;justify-content:center">يستخدم المتصفح التعرف على الكلام وقراءة الردود صوتياً.</div>
     <div style="font-size:40px;animation:pulse 1.5s infinite">🎙️</div>
     <button onclick="closeLiveVoice()" style="background:#dc2626;color:#fff;border:none;padding:10px 20px;border-radius:12px;font-weight:bold;cursor:pointer">إنهاء المحادثة</button>
   </div>
@@ -283,36 +283,65 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   };
 }
 
+async function waitForLiveTask(jobId, roomId, attempts=0) {
+  if (!isLiveActive) return {status:'failed', reply:'تم إيقاف المحادثة الصوتية.'};
+  if (attempts >= 180) {
+    return {status:'failed', reply:'تأخر الرد الصوتي أكثر من المتوقع. يمكنك متابعة النتيجة في المحادثة النصية.'};
+  }
+  try {
+    const res = await fetch('/task_status/' + encodeURIComponent(jobId) + '?room=' + encodeURIComponent(roomId), {cache:'no-store'});
+    const data = await res.json();
+    if (!res.ok || data.status === 'error') {
+      return {status:'failed', reply:data.reply || 'تعذر متابعة المهمة الصوتية.'};
+    }
+    if (data.status === 'pending' || data.status === 'running') {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      return waitForLiveTask(jobId, roomId, attempts + 1);
+    }
+    return data;
+  } catch (err) {
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    return waitForLiveTask(jobId, roomId, attempts + 1);
+  }
+}
+
 function openLiveVoice() {
   const modal = document.getElementById('liveVoiceModal');
   modal.style.display = 'flex';
   isLiveActive = true;
-  document.getElementById('liveStatus').innerText = '🎙️ جاري فتح المكالمة الصوتية...';
-  
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    document.getElementById('liveStatus').innerText = 'هذا المتصفح لا يدعم التعرف على الكلام. جرّب متصفحاً يدعم Speech Recognition.';
+    isLiveActive = false;
+    return;
+  }
+  document.getElementById('liveStatus').innerText = '🎙️ محادثة صوتية عبر المتصفح؛ تتم معالجة الرد في الخادم.';
+  if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+    startListening();
+    return;
+  }
+
   window.speechSynthesis.cancel();
   const welcomeUtterance = new SpeechSynthesisUtterance("أهلاً يا مصطفى، تفضل");
   welcomeUtterance.lang = 'ar-SA';
-  
   const voices = window.speechSynthesis.getVoices();
   const arVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ar'));
   if (arVoice) welcomeUtterance.voice = arVoice;
-
   welcomeUtterance.onend = function() {
     if (isLiveActive) startListening();
   };
   welcomeUtterance.onerror = function() {
     if (isLiveActive) startListening();
   };
-
   window.speechSynthesis.speak(welcomeUtterance);
 }
 
 function closeLiveVoice() {
   isLiveActive = false;
-  if(recognition) {
-    try { recognition.stop(); } catch(e){}
+  if (recognition) {
+    try { recognition.stop(); } catch(e) {}
   }
-  window.speechSynthesis.cancel();
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   document.getElementById('liveVoiceModal').style.display = 'none';
 }
 
@@ -320,60 +349,68 @@ function startListening() {
   if (!isLiveActive) return;
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) {
-    document.getElementById('liveStatus').innerText = 'المتصفح لا يدعم التعرف على الصوت.';
+    document.getElementById('liveStatus').innerText = 'المتصفح لا يدعم التعرف على الكلام.';
+    isLiveActive = false;
     return;
   }
   recognition = new SpeechRecognition();
   recognition.lang = 'ar-SA';
   recognition.interimResults = false;
   recognition.maxAlternatives = 1;
-
   document.getElementById('liveStatus').innerText = '🎙️ جاري الاستماع لصوتك... تحدث الآن';
 
   recognition.onresult = async function(event) {
     const speechToText = event.results[0][0].transcript;
     document.getElementById('liveStatus').innerText = '🗣️ قلت: "' + speechToText + '"\n⏳ جاري الرد...';
-    
     appendBubble('user', speechToText);
     const aiB = appendBubble('ai', '⏳ جاري المعالجة...');
-
-    const promptWithNote = speechToText + " (ملاحظة: هذه مكالمة صوتية حية، أجب باختصار صوتي طبيعي في 3 جمل بدون رموز ماركداون)";
-    
+    const promptWithNote = speechToText + " (ملاحظة: هذه محادثة صوتية عبر المتصفح؛ أجب باختصار طبيعي في 3 جمل بدون رموز ماركداون)";
+    const roomId = document.getElementById('roomId').value;
     const fd = new FormData();
     fd.append('msg', promptWithNote);
-    fd.append('room', document.getElementById('roomId').value);
-    
+    fd.append('room', roomId);
+
     try {
       const res = await fetch('/chat', {method:'POST', body:fd});
-      const data = await res.json();
-      const replyText = data.reply || 'تم التنفيذ.';
+      let data = await res.json();
+      if (data.job_id) data = await waitForLiveTask(data.job_id, roomId);
+      const replyText = data.reply || (data.status === 'success' ? 'اكتمل الرد.' : 'تعذر إكمال الرد الصوتي.');
       aiB.innerHTML = formatMD(replyText);
-      if (data.image) { const i = document.createElement('img'); i.src = data.image; aiB.parentElement.appendChild(i); }
-      if (data.video) { const v = document.createElement('video'); v.src = data.video; v.controls = true; aiB.parentElement.appendChild(v); }
-      
-      if (replyText && isLiveActive) {
-        speakLiveReply(replyText);
-      } else if (isLiveActive) {
-        startListening();
+      if (data.image) {
+        const img = document.createElement('img');
+        img.src = data.image;
+        aiB.parentElement.appendChild(img);
       }
-    } catch(err) {
+      if (data.video) {
+        const video = document.createElement('video');
+        video.src = data.video;
+        video.controls = true;
+        aiB.parentElement.appendChild(video);
+      }
+      if (replyText && isLiveActive) speakLiveReply(replyText);
+      else if (isLiveActive) startListening();
+    } catch (err) {
       aiB.textContent = '⚠️ تعذر الاتصال بالسيرفر، أعد المحاولة.';
       if (isLiveActive) startListening();
     }
   };
 
   recognition.onerror = function(event) {
-    if (isLiveActive) {
-      setTimeout(() => startListening(), 1000);
+    if (!isLiveActive) return;
+    if (event && (event.error === 'not-allowed' || event.error === 'service-not-allowed' || event.error === 'audio-capture')) {
+      document.getElementById('liveStatus').innerText = 'تعذر الوصول إلى الميكروفون. تحقق من إذن الميكروفون ثم أعد فتح المحادثة.';
+      isLiveActive = false;
+      return;
     }
+    document.getElementById('liveStatus').innerText = 'انقطع التعرف على الكلام؛ سأحاول الاستماع مجدداً.';
+    setTimeout(() => startListening(), 1200);
   };
-
-  recognition.onend = function() {
-  };
-
+  recognition.onend = function() {};
   try {
     recognition.start();
-  } catch(e) {}
+  } catch (err) {
+    document.getElementById('liveStatus').innerText = 'تعذر بدء الاستماع. أعد فتح المحادثة الصوتية.';
+  }
 }
 
 function speakLiveReply(text) {
