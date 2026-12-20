@@ -6,6 +6,12 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 class BrowserVoiceFlowTests(unittest.TestCase):
+
+    def test_chat_ui_keeps_polling_running_background_tasks(self):
+        source = (ROOT / "ui.py").read_text(encoding="utf-8")
+        self.assertIn("data.status==='pending'||data.status==='running'", source)
+        self.assertIn("pollBackgroundTask(jobId,bubble,attempts+1)", source)
+
     def test_voice_flow_waits_for_background_chat_results(self):
         source = (ROOT / "ui.py").read_text(encoding="utf-8")
         self.assertIn("async function waitForLiveTask", source)
