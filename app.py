@@ -3,6 +3,7 @@ from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
 from gemini_keys import get_gemini_api_keys
 from task_store import create_task, get_task, update_task
+from blogger_audit import confirmed_blogger_action
 from tools import read_pdf, read_url, web_search, run_python, make_tts, make_image, make_video, blogger_manager, blogger_audit, gsc_inspector, render_manager, phone_bridge, facebook_manager, google_bridge
 
 try:
@@ -481,22 +482,6 @@ def background_worker(job_id, full_msg, u, mems, hist, b64, mime):
             except Exception:
                 traceback.print_exc()
 
-def _confirmed_blogger_action(media, expected_action):
-    """Only trust a positive result returned by the Blogger API wrapper itself."""
-    if not isinstance(media, dict):
-        return ""
-    for item in media.get("tool_results", []):
-        if not isinstance(item, dict) or item.get("tool") != "blogger_manager_bot":
-            continue
-        if item.get("action") != expected_action:
-            continue
-        result = str(item.get("result") or "")
-        marker = "تم نشر المقال بنجاح!" if expected_action == "post" else "تم تعديل المقال بنجاح!"
-        if marker in result and "الرابط:" in result:
-            return result
-    return ""
-
-
 def background_autopost_task(mode_gold=False):
     try:
         if mode_gold:
@@ -510,7 +495,7 @@ def background_autopost_task(mode_gold=False):
 4. ابحث عبر blogger_manager_bot(action='list') عن مقال "أسعار الذهب اليوم في اليمن (عدن وصنعاء)" لمعرفة post_id وتحديثه عبر blogger_manager_bot(action='update', post_id='...', title='أسعار الذهب اليوم في اليمن (عدن وصنعاء)', content='...', labels='أسعار الذهب, اليمن, عدن, صنعاء').
 5. استدعِ gsc_inspector(action='inspect', page_url=...) لفحص رابط المقال فوراً بعد التحديث."""
             rp, media = run_agent(prompt_gold, "مصطفى", "", "", usage_source="autopost_gold")
-            confirmed = _confirmed_blogger_action(media, "update")
+            confirmed = confirmed_blogger_action(media, "update")
             if confirmed:
                 send_notify(f"📌 <b>تأكد تحديث مقال الذهب من Blogger API.</b>\n\n{confirmed[:500]}")
             else:
