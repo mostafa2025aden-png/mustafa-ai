@@ -403,7 +403,7 @@ def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mi
             )
             if alternate.get("reply"):
                 return (
-                    alternate["reply"] + "\\n\\n[النموذج الاحتياطي: OpenRouter Free]",
+                    alternate["reply"] + "\n\n[النموذج الاحتياطي: OpenRouter Free]",
                     {},
                 )
             alternate_error = str(alternate.get("error") or "unknown")
