@@ -502,6 +502,52 @@ def background_autopost_task(mode_gold=False):
         send_notify(err_msg)
 
 
+
+@app.route("/quick_action", methods=["POST"])
+def quick_action():
+    """Run a small, explicit set of owner-requested tools directly and report per-tool outcomes."""
+    if not session.get("is_owner"):
+        return jsonify({"ok": False, "reply": "غير مصرح"}), 401
+    data = request.get_json(silent=True) or {}
+    action = str(data.get("action") or "").strip()
+    query = str(data.get("query") or "").strip()
+    results = []
+
+    def record(name, value, ok=None):
+        value = str(value or "").strip()
+        if ok is None:
+            bad = ("تعذر", "فشل", "خطأ:", "غير متاح", "مفقود", "رفض")
+            ok = bool(value) and not any(x in value[:180] for x in bad)
+        results.append({"tool": name, "status": "success" if ok else "failed", "result": value[:9000]})
+        return value
+
+    try:
+        if action == "suggest":
+            value = record("live_search_bot", web_search(query or "أهم الأخبار والمشاكل التقنية الحديثة في اليمن والخليج"))
+            reply = "نتائج البحث الحي:\n\n" + value
+        elif action == "analytics":
+            value = record("gsc_inspector", gsc_inspector("analytics", ""))
+            reply = "نتيجة Google Search Console:\n\n" + value
+        elif action == "blog_audit":
+            posts = record("blogger_manager_bot:list", blogger_manager("list"))
+            homepage = record("url_reader_bot", read_url("https://mustafa-guides.blogspot.com/"))
+            analytics = record("gsc_inspector:analytics", gsc_inspector("analytics", ""))
+            reply = "تقرير فحص المدونة الفعلي\n\n**قائمة المقالات:**\n" + posts + "\n\n**قراءة الصفحة الرئيسية:**\n" + homepage + "\n\n**تحليلات Search Console:**\n" + analytics
+        elif action == "image":
+            image_url = make_image(query or "Professional high-detail technology editorial illustration, no people, no text, cinematic lighting, 16:9")
+            ok = bool(image_url) and not str(image_url).startswith("تعذر")
+            record("image_studio_bot", image_url, ok)
+            reply = "تم إنشاء الصورة وعرضها." if ok else "فشل توليد الصورة. لم يتم إنشاء ملف صورة."
+            return jsonify({"ok": ok, "reply": reply, "tools": results, "image": image_url if ok else ""}), (200 if ok else 502)
+        else:
+            return jsonify({"ok": False, "reply": "إجراء غير معروف أو غير مسموح.", "tools": []}), 400
+        ok = bool(results) and all(x["status"] == "success" for x in results)
+        return jsonify({"ok": ok, "reply": reply, "tools": results}), (200 if ok else 502)
+    except Exception as exc:
+        results.append({"tool": action or "quick_action", "status": "failed", "result": f"{type(exc).__name__}: {str(exc)[:500]}"})
+        return jsonify({"ok": False, "reply": "تعذر تنفيذ الإجراء. التفاصيل مسجلة أدناه.", "tools": results}), 500
+
+
 @app.route("/health", methods=["GET"])
 def health():
     result = {"status": "ok"}
