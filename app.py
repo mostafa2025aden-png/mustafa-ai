@@ -13,6 +13,8 @@ except Exception:
     HTML_UI = "<!DOCTYPE html><html dir='rtl'><body style='background:#0f172a;color:#fff;font-family:sans-serif;padding:20px'><h2>Mustafa AI</h2><p>حدث خطأ بسيط في واجهة ui.py، أصلحه الآن من الدردشة.</p></body></html>"
 
 app = Flask(__name__)
+from chatgpt_bridge import register_chatgpt_bridge
+
 app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
@@ -21,6 +23,7 @@ app.config.update(
     MAX_CONTENT_LENGTH=int(os.environ.get("MAX_UPLOAD_BYTES", str(20 * 1024 * 1024))),
 )
 app.permanent_session_lifetime = datetime.timedelta(days=30)
+register_chatgpt_bridge(app, blogger_manager, blogger_audit, gsc_inspector)
 _LOGIN_ATTEMPTS = {}
 _LOGIN_LOCK = threading.Lock()
 _LOGIN_WINDOW_SECONDS = 900
