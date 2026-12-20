@@ -510,7 +510,7 @@ def background_autopost_task(mode_gold=False):
 5. انشر المقال عبر blogger_manager_bot(action="post", title=..., content=..., labels=..., image_url=...).
 6. فور النشر، استدعِ gsc_inspector(action="inspect", page_url=...) لفحص رابط المقال الجديد."""
             rp, media = run_agent(prompt_tech, "مصطفى", "", "", usage_source="autopost_article")
-            confirmed = _confirmed_blogger_action(media, "post")
+            confirmed = confirmed_blogger_action(media, "post")
             if confirmed:
                 send_notify(f"📝 <b>تأكد نشر المقال من Blogger API.</b>\n\n{confirmed[:500]}")
             else:
