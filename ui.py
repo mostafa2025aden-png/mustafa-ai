@@ -138,7 +138,23 @@ const chatBox=document.getElementById('chat');
 chatBox.scrollTop=chatBox.scrollHeight;
 function autoGrow(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,120)+'px';}
 function setPrompt(t){const i=document.getElementById('msgInput');i.value=t;autoGrow(i);i.focus();}
-async function sidePrompt(t){toggleSide();setPrompt(t);await sendMsg();}
+async function sidePrompt(t){
+  toggleSide();
+  let action='', query=t;
+  if(t.includes('اقتراح مقالات اليوم')) action='suggest';
+  else if(t.includes('افحص مدونتي بالكامل')) action='blog_audit';
+  else if(t.includes('gsc_inspector(action="analytics")')) action='analytics';
+  else if(t.startsWith('صمم صورة تقنية')) action='image';
+  if(!action){setPrompt(t);await sendMsg();return;}
+  const bubble=appendBubble('ai','⏳ جاري استدعاء الأداة مباشرة...');
+  try{
+    const res=await fetch('/quick_action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,query})});
+    const data=await res.json();
+    bubble.innerHTML=formatMD((data.reply||'انتهى التنفيذ.')+'\n\n**سجل التنفيذ الفعلي:**\n'+(data.tools||[]).map(x=>'• '+x.tool+': '+(x.status==='success'?'نجاح':'فشل')+'\n'+(x.result||'')).join('\n\n'));
+    if(data.image){const im=document.createElement('img');im.src=data.image;im.alt='الصورة المنشأة';bubble.parentElement.appendChild(im);}
+    if(!res.ok) bubble.style.borderColor='#b91c1c';
+  }catch(e){bubble.textContent='⚠️ تعذر الاتصال بمسار تنفيذ الأدوات مباشرة.';}
+}
 function toggleSide(){document.getElementById('sidebar').classList.toggle('open');document.getElementById('overlay').classList.toggle('open');}
 async function checkSystemHealth(){
   toggleSide();
