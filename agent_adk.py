@@ -340,7 +340,7 @@ def adk_mcp_test():
         return {"error": str(e)}
 
 
-def _tool_result_evidence(response):
+def _tool_result_evidence(response, expected_tool=None):
     """Classify tool output without exposing returned private content in the evidence ledger."""
     if response is None:
         return {"status": "missing", "summary": "لم تصل نتيجة أداة."}
@@ -352,6 +352,9 @@ def _tool_result_evidence(response):
         except Exception:
             parsed = None
         if isinstance(parsed, dict) and parsed.get("tool") and parsed.get("status") in ("success", "error"):
+            envelope_tool = str(parsed.get("tool") or "")
+            if expected_tool and envelope_tool != expected_tool:
+                return {"status": "error", "summary": "اسم الأداة في النتيجة لا يطابق الأداة المستدعاة."}
             if parsed.get("success") is True and parsed.get("status") == "success":
                 return {"status": "verified_success", "summary": str(parsed.get("summary") or "نجاح مؤكد من غلاف الأداة.")[:180]}
             return {"status": "error", "summary": str(parsed.get("summary") or "أعادت الأداة فشلاً.")[:180]}
@@ -418,8 +421,12 @@ def _run_once(message, model, mems="", hist="", user="مصطفى"):
                 pass
             try:
                 for result in event.get_function_responses():
-                    evidence = _tool_result_evidence(result)
-                    evidence["tool"] = getattr(result, "name", "unknown")
+                    result_tool = getattr(result, "name", "unknown")
+                    evidence = _tool_result_evidence(
+                        result,
+                        expected_tool=result_tool if result_tool != "unknown" else None,
+                    )
+                    evidence["tool"] = result_tool
                     evidence["call_id"] = getattr(result, "id", None)
                     tool_results.append(evidence)
             except Exception:
