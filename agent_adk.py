@@ -407,6 +407,17 @@ def _tool_trace_outcome(tool_calls, tool_results):
     statuses = [str(item.get("status") or "missing") for item in results if isinstance(item, dict)]
     if len(statuses) != len(calls):
         return "incomplete"
+    for call, result in zip(calls, results):
+        if not isinstance(call, dict) or not isinstance(result, dict):
+            return "incomplete"
+        call_name = str(call.get("tool") or "")
+        result_name = str(result.get("tool") or "")
+        call_id = call.get("call_id")
+        result_id = result.get("call_id")
+        if call_name and result_name and call_name != result_name:
+            return "mismatch"
+        if call_id and result_id and call_id != result_id:
+            return "mismatch"
     if any(status in {"error", "missing"} for status in statuses):
         return "failed"
     if all(status == "verified_success" for status in statuses):
