@@ -229,7 +229,7 @@ def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old
     pr_note = f" وطلب الدمج: {pr_url}" if pr_url else "؛ لم أتمكن من إنشاء/تحديد طلب دمج تلقائياً، لذا راجع الفرع يدوياً."
     return f"تم حفظ التعديل في الفرع المستقل {branch} دون المساس بـ main{backup_note}{pr_note}"
 
-from article_sanitizer import sanitize_article_html
+from article_sanitizer import sanitize_article_html, safe_article_url, safe_json_script_dumps
 
 
 def sanitize_and_enrich_article(title, html_content, image_url="", strict_len=True):
