@@ -34,7 +34,7 @@ class FakeImage:
 
 class VideoFallbackTests(unittest.TestCase):
     def _pil_modules(self, image):
-        image_module = types.SimpleNamespace(open=lambda stream: image)
+        image_module = types.SimpleNamespace(open=lambda stream: image, Resampling=types.SimpleNamespace(LANCZOS=1))
         image_ops = types.SimpleNamespace(fit=lambda img, size, method: img)
         pil = types.ModuleType("PIL")
         pil.Image = image_module
