@@ -268,9 +268,10 @@ def sanitize_and_enrich_article(title, html_content, image_url="", strict_len=Tr
             "dateModified": iso_date,
             "author": {"@type": "Person", "name": "مصطفى عبدالله", "url": "https://mustafa-guides.blogspot.com"}
         }
-        if image_url and image_url.startswith("http"):
-            schema_obj["image"] = image_url
-        schema_script = f'\n<script type="application/ld+json">{json.dumps(schema_obj, ensure_ascii=False)}</script>'
+        safe_image_url = safe_article_url(image_url, image=True)
+        if safe_image_url:
+            schema_obj["image"] = safe_image_url
+        schema_script = f'\\n<script type="application/ld+json">{safe_json_script_dumps(schema_obj)}</script>'
         cleaned = cleaned + schema_script
 
     return cleaned, ""
