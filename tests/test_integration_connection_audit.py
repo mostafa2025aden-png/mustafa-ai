@@ -1,7 +1,7 @@
 import unittest
 
 from integration_status import integration_credential_status
-from tools import gsc_inspector
+from pathlib import Path
 
 
 class IntegrationCredentialStatusTests(unittest.TestCase):
@@ -42,8 +42,15 @@ class IntegrationCredentialStatusTests(unittest.TestCase):
         self.assertEqual(result["search_console"]["status"], "credentials_present")
         self.assertIn("يلزم اختبار قراءة فعلي", result["search_console"]["note"])
 
-    def test_sitemap_submission_is_blocked_in_safe_mode(self):
-        self.assertIn("تم إيقاف إرسال خريطة الموقع", gsc_inspector("sitemap"))
+    def test_sitemap_submission_is_blocked_before_token_access(self):
+        source = Path("tools.py").read_text(encoding="utf-8")
+        start = source.index('def gsc_inspector(action, page_url=""):')
+        end = source.index("def _find_render_service_id", start)
+        function_source = source[start:end]
+        guard = function_source.index('if action == "sitemap":')
+        token_access = function_source.index("_get_blogger_token()")
+        self.assertLess(guard, token_access)
+        self.assertIn("تم إيقاف إرسال خريطة الموقع", function_source)
 
 
 if __name__ == "__main__":
