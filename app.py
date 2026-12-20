@@ -229,6 +229,9 @@ def github_self_edit(filename, new_content="", commit_msg="AI Self-Upgrade", old
     pr_note = f" وطلب الدمج: {pr_url}" if pr_url else "؛ لم أتمكن من إنشاء/تحديد طلب دمج تلقائياً، لذا راجع الفرع يدوياً."
     return f"تم حفظ التعديل في الفرع المستقل {branch} دون المساس بـ main{backup_note}{pr_note}"
 
+from article_sanitizer import sanitize_article_html
+
+
 def sanitize_and_enrich_article(title, html_content, image_url="", strict_len=True):
     if not html_content:
         return html_content, "المحتوى فارغ."
@@ -245,13 +248,16 @@ def sanitize_and_enrich_article(title, html_content, image_url="", strict_len=Tr
         flags=re.IGNORECASE | re.DOTALL
     )
 
-    # 3. Check word count (excluding HTML tags)
+    # 3. Strip unsafe markup before counting words or publishing.
+    cleaned = sanitize_article_html(cleaned)
+
+    # 4. Check word count (excluding HTML tags)
     plain_text = re.sub(r'<[^>]+>', ' ', cleaned)
     word_count = len([w for w in plain_text.split() if w.strip()])
     if strict_len and word_count < 1200:
         return cleaned, f"تم إيقاف النشر مؤقتاً: طول المقال ({word_count} كلمة) أقل من المطلوب (1200 كلمة). وسّع الشرح والأمثلة والتفاصيل ثم أعد استدعاء الأداة."
 
-    # 4. Inject JSON-LD Schema (BlogPosting) if not already present
+    # 5. Inject JSON-LD Schema (BlogPosting) if not already present
     if "application/ld+json" not in cleaned:
         iso_date = get_yemen_dt().strftime("%Y-%m-%dT%H:%M:%S+03:00")
         schema_obj = {
