@@ -440,7 +440,9 @@ def run_agent(prompt, user, mems, hist, img_b64=None, mime="image/jpeg", usage_s
             })
             fresp.append({"functionResponse": {"name": fn, "response": {"result": str(out)}}})
         contents.append({"role": "user", "parts": fresp})
-    return "تم التنفيذ بنجاح ✅", media
+    media["tool_loop_limit_reached"] = True
+    media["tool_loop_iterations"] = 8
+    return "توقف التنفيذ عند بلوغ الحد الأقصى لجولات الأدوات (8). لم يتم تأكيد اكتمال المهمة؛ راجع النتائج المتاحة ثم أعد المحاولة عند الحاجة.", media
 
 
 def background_worker(job_id, full_msg, u, mems, hist, b64, mime):
