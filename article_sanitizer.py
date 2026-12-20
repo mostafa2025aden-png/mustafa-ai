@@ -55,11 +55,11 @@ def safe_json_script_dumps(value):
     """Serialize JSON safely inside an HTML script element."""
     return (
         json.dumps(value, ensure_ascii=False)
-        .replace("&", "\\\\u0026")
-        .replace("<", "\\\\u003c")
-        .replace(">", "\\\\u003e")
-        .replace("\\u2028", "\\\\u2028")
-        .replace("\\u2029", "\\\\u2029")
+        .replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace(chr(0x2028), "\\u2028")
+        .replace(chr(0x2029), "\\u2029")
     )
 
 
