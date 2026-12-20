@@ -21,7 +21,7 @@ _ALLOWED_STYLE = {
     "margin-left", "margin-right", "margin-top", "max-width", "padding", "text-align",
     "text-decoration", "vertical-align", "width",
 }
-_SAFE_CSS_VALUE = re.compile(r"^[a-zA-Z0-9#(),.%\\s+\\-]+$")
+_SAFE_CSS_VALUE = re.compile(r"^[a-zA-Z0-9#(),.%\s+\-]+$")
 
 
 def _safe_url(value, image=False):
@@ -105,7 +105,7 @@ class _ArticleSanitizer(HTMLParser):
                 value = _safe_url(value, image=True)
                 if not value:
                     continue
-            if key in {"width", "height", "colspan", "rowspan"} and not re.fullmatch(r"\\d{1,4}", value):
+            if key in {"width", "height", "colspan", "rowspan"} and not re.fullmatch(r"\d{1,4}", value):
                 continue
             if key in {"alt", "title"}:
                 value = value[:300]
