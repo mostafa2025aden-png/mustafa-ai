@@ -3,10 +3,20 @@
 This records task lifecycle separately from chat message text. It improves status
 consistency but does not provide a durable worker queue across process restarts.
 """
+import os
 import sqlite3
+import threading
 import time
 
 from db import DB_PATH
+
+_RECONCILE_LOCK = threading.Lock()
+_RECONCILED_PATHS = set()
+
+
+def _store_key(db_path=None):
+    path = str(db_path or DB_PATH)
+    return path if path == ":memory:" or path.startswith("file:") else os.path.realpath(path)
 
 
 def _connect(db_path=None):
@@ -38,6 +48,17 @@ def init_task_store(db_path=None):
             "ON background_tasks(username, room_id, job_id)"
         )
         conn.commit()
+        key = _store_key(db_path)
+        with _RECONCILE_LOCK:
+            if key not in _RECONCILED_PATHS:
+                conn.execute(
+                    "UPDATE background_tasks SET status='failed', progress=100, "
+                    "result='توقفت المهمة بسبب إعادة تشغيل العامل قبل اكتمالها.', "
+                    "error='انقطع العامل أو أُعيد تشغيل الخدمة قبل اكتمال المهمة.' "
+                    "WHERE status IN ('pending', 'running')"
+                )
+                conn.commit()
+                _RECONCILED_PATHS.add(key)
     finally:
         conn.close()
 
