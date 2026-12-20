@@ -1,6 +1,6 @@
 from python_tool import run_python
 from blogger_audit import blogger_audit as _run_blogger_audit
-import os, time, uuid, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64, json as _json
+import os, time, uuid, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64, json as _json, html
 from html.parser import HTMLParser
 from pypdf import PdfReader
 from PIL import Image, ImageDraw, ImageFont, features as _pil_features
@@ -528,6 +528,45 @@ def blogger_audit():
     return _run_blogger_audit(_get_blogger_token)
 
 
+def _build_blogger_image_html(image_src, title=""):
+    """Build a safe Blogger image block from a public HTTPS URL or image data URI."""
+    src = str(image_src or "").strip()
+    if not src:
+        return "", None
+    if any(ord(ch) < 32 for ch in src):
+        return "", "رابط الصورة يحتوي محارف غير مسموحة."
+    if src.lower().startswith("data:"):
+        if not re.fullmatch(
+            r"data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}",
+            src,
+            flags=re.IGNORECASE,
+        ):
+            return "", "صيغة الصورة المضمنة غير مسموحة."
+    else:
+        try:
+            parsed = urllib.parse.urlsplit(src)
+            if (
+                parsed.scheme.lower() != "https"
+                or not parsed.hostname
+                or parsed.username
+                or parsed.password
+                or parsed.port not in (None, 443)
+            ):
+                return "", "يجب أن يكون رابط الصورة HTTPS عاماً وصالحاً."
+        except (ValueError, TypeError):
+            return "", "رابط الصورة غير صالح."
+    safe_src = html.escape(src, quote=True)
+    safe_title = html.escape(str(title or "صورة المقال").strip(), quote=True)
+    block = (
+        '<figure style="margin:0 0 20px 0;text-align:center;">'
+        f'<img src="{safe_src}" alt="{safe_title}" '
+        'style="width:100%;max-width:720px;border-radius:12px;">'
+        f'<figcaption style="color:#666;font-size:14px;margin-top:6px;">{safe_title}</figcaption>'
+        '</figure>\\n'
+    )
+    return block, None
+
+
 def blogger_manager(action, title="", content="", labels="", post_id="", image_url="", image_b64=""):
     blog_id = (os.environ.get("BLOG_ID") or "").strip()
     if not blog_id:
@@ -549,11 +588,9 @@ def blogger_manager(action, title="", content="", labels="", post_id="", image_u
     elif image_b64:
         final_image_src = image_b64.strip()
 
-    image_html = ""
-    if final_image_src:
-        alt_text = title.strip() if title else "صورة المقال"
-        caption_text = title.strip() if title else "صورة توضيحية"
-        image_html = f'<figure style="margin:0 0 20px 0;text-align:center;"><img src="{final_image_src}" alt="{alt_text}" style="width:100%;max-width:720px;border-radius:12px;"><figcaption style="color:#666;font-size:14px;margin-top:6px;">{caption_text}</figcaption></figure>\n'
+    image_html, image_error = _build_blogger_image_html(final_image_src, title)
+    if image_error:
+        return f"خطأ في صورة المقال: {image_error}"
 
     try:
         if action == "post":
