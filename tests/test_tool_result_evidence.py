@@ -105,6 +105,24 @@ class ToolResultEvidenceTests(unittest.TestCase):
         )
         self.assertEqual(_tool_trace_outcome(calls, good + good[:1]), "mismatch")
 
+
+    def test_tool_trace_rejects_mismatched_tool_name_or_call_id(self):
+        from agent_adk import _tool_trace_outcome
+        self.assertEqual(
+            _tool_trace_outcome(
+                [{"tool": "search_web", "call_id": "call-1"}],
+                [{"tool": "open_url", "call_id": "call-1", "status": "verified_success"}],
+            ),
+            "mismatch",
+        )
+        self.assertEqual(
+            _tool_trace_outcome(
+                [{"tool": "search_web", "call_id": "call-1"}],
+                [{"tool": "search_web", "call_id": "call-2", "status": "verified_success"}],
+            ),
+            "mismatch",
+        )
+
     def test_function_response_object_is_supported(self):
         result = _tool_result_evidence(SimpleNamespace(response={"count": 3}))
         self.assertEqual(result["status"], "returned_unverified")
