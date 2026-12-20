@@ -131,3 +131,19 @@ def blogger_audit(token_provider):
         return format_blogger_audit_report(posts)
     except Exception as exc:
         return f"تعذر إكمال تدقيق Blogger للقراءة فقط: {type(exc).__name__}: {str(exc)[:300]}"
+
+
+def confirmed_blogger_action(media, expected_action):
+    """Trust only a positive result returned by the Blogger API wrapper."""
+    if not isinstance(media, dict):
+        return ""
+    for item in media.get("tool_results", []):
+        if not isinstance(item, dict) or item.get("tool") != "blogger_manager_bot":
+            continue
+        if item.get("action") != expected_action:
+            continue
+        result = str(item.get("result") or "")
+        marker = "تم نشر المقال بنجاح!" if expected_action == "post" else "تم تعديل المقال بنجاح!"
+        if marker in result and "الرابط:" in result:
+            return result
+    return ""
