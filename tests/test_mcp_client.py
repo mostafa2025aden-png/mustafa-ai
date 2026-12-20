@@ -80,6 +80,37 @@ class MCPResponseParsingTests(unittest.TestCase):
         self.assertIn("error", result)
         init.assert_not_called()
 
+    def test_mcp_tool_call_requires_explicit_user_approval(self):
+        with patch.object(mcp_client, "_mcp_init") as init:
+            result = mcp_client.mcp_call_tool(
+                "https://remote.example/mcp", "publish_post", "{}", user_approved=False
+            )
+        self.assertIn("موافقة صريحة", result["error"])
+        init.assert_not_called()
+
+    def test_mcp_tool_call_rejects_non_object_arguments_after_approval(self):
+        with patch.object(mcp_client, "_is_public_https_url", return_value=True), patch.object(
+            mcp_client, "_mcp_init"
+        ) as init:
+            result = mcp_client.mcp_call_tool(
+                "https://remote.example/mcp", "search", "[]", user_approved=True
+            )
+        self.assertIn("كائن JSON", result["error"])
+        init.assert_not_called()
+
+    def test_mcp_tool_call_checks_tool_exists_before_execution(self):
+        with patch.object(mcp_client, "_is_public_https_url", return_value=True), patch.object(
+            mcp_client, "_mcp_init", return_value="session"
+        ), patch.object(mcp_client, "_mcp_rpc", return_value=(
+            {"result": {"tools": [{"name": "safe_lookup"}]}}, "session"
+        )) as rpc:
+            result = mcp_client.mcp_call_tool(
+                "https://remote.example/mcp", "publish_post", "{}", user_approved=True
+            )
+        self.assertIn("غير موجودة", result["error"])
+        self.assertEqual(rpc.call_count, 1)
+        self.assertEqual(rpc.call_args.args[1], "tools/list")
+
     def test_direct_call_rejects_private_mcp_endpoint(self):
         with patch.object(mcp_client, "_mcp_init") as init:
             result = mcp_client.mcp_call_tool("https://10.0.0.5/mcp", "dangerous", "{}")
