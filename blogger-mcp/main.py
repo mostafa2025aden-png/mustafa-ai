@@ -187,8 +187,7 @@ async def auth_google(request: StarletteRequest):
     url, _ = flow.authorization_url(
         access_type="offline",
         prompt="consent",
-        include_granted_scopes=False,
-        scope=SCOPES,
+        include_granted_scopes="false",
         state=state,
     )
     return RedirectResponse(url)
@@ -205,7 +204,7 @@ async def auth_google_callback(request: StarletteRequest):
         try:
             # Keep the token request scope identical to the single Blogger scope
             # used in the authorization request.
-            flow.fetch_token(authorization_response=str(request.url), scope=SCOPES)
+            flow.fetch_token(authorization_response=str(request.url))
         except Exception as exc:
             # Some google-auth/oauthlib versions can raise Warning after the
             # token response has already populated credentials. Treat that as
