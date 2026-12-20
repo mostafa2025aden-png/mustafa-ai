@@ -1,5 +1,7 @@
 from python_tool import run_python
+from blogger_audit import blogger_audit as _run_blogger_audit
 import os, time, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64, json as _json
+from html.parser import HTMLParser
 from pypdf import PdfReader
 from PIL import Image, ImageDraw, ImageFont, features as _pil_features
 import arabic_reshaper
@@ -511,6 +513,10 @@ def _get_blogger_token():
     except Exception as e:
         return None, f"خطأ أثناء الاتصال بمزود التوكن: {e}"
 
+def blogger_audit():
+    return _run_blogger_audit(_get_blogger_token)
+
+
 def blogger_manager(action, title="", content="", labels="", post_id="", image_url="", image_b64=""):
     blog_id = (os.environ.get("BLOG_ID") or "").strip()
     if not blog_id:
@@ -918,3 +924,4 @@ def google_bridge(action="gmail_list", query="", id="", to="", subject="", body=
         return str(res)
     except Exception as e:
         return f"خطأ في الاتصال بجسر Google Drive/Gmail: {e}"
+
