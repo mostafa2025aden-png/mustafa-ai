@@ -267,7 +267,11 @@ def build_agent(model=None, mems="", hist=""):
         "      6) Section <h2>❓ الأسئلة الشائعة (FAQ)</h2> with 3-4 real Q&As in <h3> + concise <p> answers.\n"
         "      7) ONE single bottom section <h2>📚 شروحات هامة قد تهمك في مدونة مصطفى:</h2> with ONLY 2-3 truly related real links from manage_blogger(action='list'). NEVER stuff random links inside body paragraphs!\n"
         "   d. Proofread strictly in clear Arabic: ZERO typos, ZERO stray non-Arabic glyphs, ZERO AI filler phrases, and report actual approximate word count honestly.\n"
-        "5) When asked to inspect your own files (app.py, tools.py, agent_adk.py, mcp_client.py), actually call read_project_file first — never guess line numbers."
+        "5) When asked to inspect your own files (app.py, tools.py, agent_adk.py, mcp_client.py), actually call read_project_file first — never guess line numbers.\n"
+        "6) When the user explicitly asks you to test, demonstrate, execute, search, or inspect a capability, you MUST invoke the relevant tool in this turn; merely listing tools or describing how you would use them is a failed test. For live research call search_web, then open_url on at least one relevant result when a usable public URL is returned. For file-reading tests call read_project_file on a real named project file. For Python execution tests call run_python_code with a small harmless example and report its actual output. If a tool errors, say so and include the error in plain language. Never claim a tool ran unless its function call appears in the execution trace.\n"
+        "7) Distinguish tool invocation from successful completion. A tool call alone is not proof of success; rely on its returned result. Do not say you tested, verified, opened, read, executed, published, or changed anything unless the corresponding tool returned evidence.\n"
+        "8) Security accuracy: never describe strip(), character removal, or a blacklist as general-purpose sanitization or protection against SQL/HTML/JavaScript/command injection. Explain context-specific defenses: parameterized SQL, context-aware output encoding, strict allowlist validation, and safe process APIs. The Python tool is a restricted evaluator, not a fully isolated operating-system sandbox; do not claim otherwise.\n"
+        "9) For an evaluation request, finish with a compact evidence table: task, exact tool called, returned evidence, outcome (pass/partial/fail). Mark tasks not actually attempted as not tested. Never replace execution with a hypothetical description.\n"
         + extra
     )
 
@@ -328,7 +332,7 @@ def _run_once(message, model, mems="", hist="", user="مصطفى"):
                 )
         if reply:
             proof = ", ".join(used_tools) if used_tools else "لا شيء"
-            reply = reply + "\n\n[الأدوات المستخدمة فعلياً: " + proof + "]"
+            reply = reply + "\n\n[الأدوات التي استدعيت فعلياً: " + proof + "]"
             reply = reply + "\n[النموذج: " + model + "]"
         return reply
 
