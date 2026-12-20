@@ -184,8 +184,13 @@ async def auth_google(request: StarletteRequest):
     _require_env("MCP_SECRET", "GOOGLE_REDIRECT_URI")
     state = _sign_state(f"{int(time.time())}:{secrets.token_urlsafe(24)}")
     flow = _oauth_flow()
-    url, _ = flow.authorization_url(access_type="offline", include_granted_scopes="true",
-                                    prompt="consent", state=state)
+    url, _ = flow.authorization_url(
+        access_type="offline",
+        prompt="consent",
+        include_granted_scopes=False,
+        scope=SCOPES,
+        state=state,
+    )
     return RedirectResponse(url)
 
 
@@ -197,10 +202,32 @@ async def auth_google_callback(request: StarletteRequest):
         return JSONResponse({"error": "Google authorization was not completed."}, status_code=400)
     flow = _oauth_flow(state=state)
     try:
-        flow.fetch_token(authorization_response=str(request.url))
+        try:
+            # Keep the token request scope identical to the single Blogger scope
+            # used in the authorization request.
+            flow.fetch_token(authorization_response=str(request.url), scope=SCOPES)
+        except Exception as exc:
+            # Some google-auth/oauthlib versions can raise Warning after the
+            # token response has already populated credentials. Treat that as
+            # success when either token was actually received.
+            credentials = getattr(flow, "credentials", None)
+            if not credentials or not (credentials.token or credentials.refresh_token):
+                raise
+            import logging
+            logging.getLogger("mustafa_blogger_mcp.oauth").warning(
+                "OAuth fetch_token raised %s after credentials were populated; "
+                "continuing because token material was received.",
+                type(exc).__name__,
+            )
+
         refresh_token = flow.credentials.refresh_token
         if not refresh_token:
-            return HTMLResponse("<h2>No refresh token returned</h2><p>Revoke this app's access in Google Account permissions, then retry /auth/google.</p>", status_code=400)
+            return HTMLResponse(
+                "<h2>Authorization completed, but Google returned no refresh token</h2>"
+                "<p>The access token was received. Revoke this app's access in Google Account permissions, "
+                "then retry /auth/google with consent if a refresh token is still required.</p>",
+                status_code=400,
+            )
         # The token is returned once for the owner to put directly into Render's encrypted environment.
         safe_token = json.dumps(refresh_token)[1:-1]
         return HTMLResponse(
@@ -211,10 +238,19 @@ async def auth_google_callback(request: StarletteRequest):
             "<p>After saving the variable, redeploy the service and remove this page from browser history.</p>"
         )
     except Exception as exc:
-        # Expose Google's safe OAuth error fields for diagnosis, never request bodies,
-        # authorization codes, tokens, client secrets, or full exception representations.
+        # Log the exception class and a sanitized message, never token/code/client-secret material.
+        import logging
         import re
 
+        exception_class = type(exc).__name__
+        exception_text = str(exc) or "(empty exception message)"
+        exception_text = re.sub(
+            r"(?i)\\b(access_token|refresh_token|client_secret|client_id|code|authorization)\\b"
+            r"(\\s*[:=]\\s*)[^\\s&,;]+",
+            r"\\1\\2[REDACTED]",
+            exception_text,
+        )
+        exception_text = re.sub(r"https?://[^\\s]+", "[URL_REDACTED]", exception_text)[:500]
         google_error = getattr(exc, "error", None)
         google_description = getattr(exc, "description", None)
         response = getattr(exc, "response", None)
@@ -227,19 +263,24 @@ async def auth_google_callback(request: StarletteRequest):
                     google_description = google_description or payload.get("error_description")
             except Exception:
                 pass
-        if not google_error:
-            google_error = type(exc).__name__
-        safe_error = re.sub(r"[^A-Za-z0-9_.-]", "", str(google_error))[:80] or "oauth_exchange_error"
-        safe_description = str(google_description or "Google did not provide an error description.")
-        safe_description = re.sub(r"(?i)(access_token|refresh_token|client_secret|client_id|code|authorization)\\s*[:=]\\s*[^\\s&,;]+", r"\\1=[REDACTED]", safe_description)
-        safe_description = re.sub(r"https?://\\S+", "[URL_REDACTED]", safe_description)[:300]
-        import logging
-        logging.getLogger("mustafa_blogger_mcp.oauth").warning(
-            "Google OAuth token exchange failed: error=%s status=%s description=%s",
-            safe_error, status_code, safe_description
+        safe_error = re.sub(r"[^A-Za-z0-9_.-]", "", str(google_error or exception_class))[:80] or "oauth_exchange_error"
+        safe_description = str(google_description or exception_text)
+        safe_description = re.sub(
+            r"(?i)\\b(access_token|refresh_token|client_secret|client_id|code|authorization)\\b"
+            r"(\\s*[:=]\\s*)[^\\s&,;]+",
+            r"\\1\\2[REDACTED]",
+            safe_description,
+        )
+        safe_description = re.sub(r"https?://[^\\s]+", "[URL_REDACTED]", safe_description)[:500]
+        logging.getLogger("mustafa_blogger_mcp.oauth").exception(
+            "Google OAuth token exchange failed: exception_class=%s exception_text=%s "
+            "google_error=%s http_status=%s description=%s",
+            exception_class, exception_text, safe_error, status_code, safe_description,
         )
         return JSONResponse({
             "error": "Google OAuth token exchange failed.",
+            "exception_class": exception_class,
+            "exception_text": exception_text,
             "google_error": safe_error,
             "google_description": safe_description,
             "http_status": status_code,
