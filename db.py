@@ -3,9 +3,34 @@ import sqlite3
 import threading
 import requests
 
-DB_PATH = os.environ.get("DB_PATH", "mustafa.db")
+DB_PATH = (os.environ.get("DB_PATH") or "mustafa.db").strip() or "mustafa.db"
 _INIT_LOCK = threading.Lock()
 _INITIALIZED = False
+
+
+def _connect_db(db_path=None):
+    """Open SQLite consistently and create a configured file's parent directory."""
+    path = DB_PATH if db_path is None else str(db_path)
+    if not path:
+        raise ValueError("DB_PATH must not be empty")
+    is_uri = path.startswith("file:")
+    if path != ":memory:" and not is_uri:
+        parent = os.path.dirname(os.path.abspath(path))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+    conn = sqlite3.connect(
+        path,
+        timeout=30,
+        check_same_thread=False,
+        uri=is_uri,
+    )
+    try:
+        conn.execute("PRAGMA busy_timeout=30000")
+        conn.execute("PRAGMA foreign_keys=ON")
+        return conn
+    except Exception:
+        conn.close()
+        raise
 
 
 def _sheet_url():
@@ -61,39 +86,41 @@ def _init_db_once():
     with _INIT_LOCK:
         if _INITIALIZED:
             return
-        conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS users("
-            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-            "username TEXT UNIQUE, "
-            "password TEXT)"
-        )
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS rooms("
-            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-            "username TEXT, "
-            "title TEXT)"
-        )
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS msgs("
-            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-            "room_id INTEGER, "
-            "sender TEXT, "
-            "text TEXT, "
-            "mtype TEXT, "
-            "murl TEXT)"
-        )
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS mems("
-            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-            "username TEXT, "
-            "fact TEXT)"
-        )
-        if conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0] == 0:
-            conn.execute("INSERT INTO rooms(username, title) VALUES(?,?)", ("مصطفى", "الرئيسية"))
-        conn.commit()
-        _restore_from_sheet(conn)
-        conn.close()
+        conn = _connect_db()
+        try:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS users("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "username TEXT UNIQUE, "
+                "password TEXT)"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS rooms("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "username TEXT, "
+                "title TEXT)"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS msgs("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "room_id INTEGER, "
+                "sender TEXT, "
+                "text TEXT, "
+                "mtype TEXT, "
+                "murl TEXT)"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS mems("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "username TEXT, "
+                "fact TEXT)"
+            )
+            if conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0] == 0:
+                conn.execute("INSERT INTO rooms(username, title) VALUES(?,?)", ("مصطفى", "الرئيسية"))
+            conn.commit()
+            _restore_from_sheet(conn)
+        finally:
+            conn.close()
         _INITIALIZED = True
 
 
@@ -143,5 +170,4 @@ class PersistentDB:
 
 def get_db():
     _init_db_once()
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-    return PersistentDB(conn)
+    return PersistentDB(_connect_db())
