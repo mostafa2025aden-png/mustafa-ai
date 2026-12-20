@@ -3,6 +3,7 @@ import os
 from gemini_keys import get_gemini_api_keys
 import datetime
 import threading
+import time
 
 from mcp_client import mcp_registry_search, mcp_list_tools, mcp_call_tool, mcp_discover_tools
 
@@ -15,6 +16,8 @@ MODELS = [
 
 _CTX = threading.local()
 _GEMINI_KEY_LOCK = threading.Lock()
+# Process-local circuit breaker: avoid repeatedly spending requests on exhausted models.
+_MODEL_QUOTA_COOLDOWNS = {}
 
 
 def _get_media():
@@ -346,6 +349,27 @@ def _is_quota_error(error_text):
         "requests per day limit exceeded", "429",
     ))
 
+def _quota_cooldown_seconds(error_text):
+    """Return a short cooldown for transient 429s and a reset-aware one for daily quota."""
+    value = str(error_text or "").lower()
+    daily_markers = (
+        "generate_content_free_tier_requests",
+        "requests per day limit exceeded",
+        "per day quota",
+        "daily quota",
+    )
+    if any(marker in value for marker in daily_markers):
+        try:
+            from zoneinfo import ZoneInfo
+            now = datetime.datetime.now(ZoneInfo("America/Los_Angeles"))
+            next_reset = (now + datetime.timedelta(days=1)).replace(
+                hour=0, minute=0, second=0, microsecond=0
+            )
+            return max(60, int((next_reset - now).total_seconds()) + 90)
+        except Exception:
+            return 6 * 60 * 60
+    return 60
+
 
 def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مصطفى", source: str = "unknown") -> dict:
     api_keys = get_gemini_api_keys()
@@ -362,6 +386,14 @@ def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مص
             # are project/model scoped, so another key from the same project
             # cannot restore the exhausted model quota.
             for model in MODELS:
+                cooldown_until = _MODEL_QUOTA_COOLDOWNS.get(model, 0)
+                now_monotonic = time.monotonic()
+                if cooldown_until > now_monotonic:
+                    remaining = int(cooldown_until - now_monotonic)
+                    print(f"[GEMINI_USAGE] source=adk:{source} event=circuit_open model={model} retry_after_seconds={remaining}")
+                    quota_errors.append(f"{model} is cooling down after a quota/rate-limit response.")
+                    continue
+                _MODEL_QUOTA_COOLDOWNS.pop(model, None)
                 model_quota_error = ""
                 for key_index, api_key in enumerate(api_keys, start=1):
                     os.environ["GOOGLE_API_KEY"] = api_key
@@ -378,6 +410,9 @@ def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مص
                         print(f"[GEMINI_USAGE] source=adk:{source} event=error model={model} key_tag={_gemini_key_tag(api_key)} quota={is_quota} error={last_error[:180]}")
                         if is_quota:
                             model_quota_error = last_error
+                            cooldown = _quota_cooldown_seconds(last_error)
+                            _MODEL_QUOTA_COOLDOWNS[model] = time.monotonic() + cooldown
+                            print(f"[GEMINI_USAGE] source=adk:{source} event=cooldown_set model={model} seconds={cooldown}")
                             break
                 if model_quota_error:
                     quota_errors.append(model_quota_error)
