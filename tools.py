@@ -433,6 +433,9 @@ def make_image(prompt, overlay_text="", width=1200, height=675):
         except Exception:
             pass
 
+    if img_bytes:
+        img_bytes = _normalize_image_bytes(img_bytes)
+
     if not img_bytes:
         try:
             from gemini_image_provider import generate_gemini_image
