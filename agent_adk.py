@@ -304,21 +304,26 @@ def adk_mcp_test():
 
 
 def _tool_result_evidence(response):
-    """Return a conservative, non-sensitive status for one ADK function response."""
+    """Classify tool output without treating arbitrary returned text as proof of success."""
     import json
 
     if response is None:
         return {"status": "missing", "summary": "لم تصل نتيجة أداة."}
     payload = getattr(response, "response", response)
-    if isinstance(payload, (dict, list)):
-        try:
+    explicit_success = False
+    if isinstance(payload, dict):
+        if any(payload.get(key) for key in ("error", "exception", "isError")):
             rendered = json.dumps(payload, ensure_ascii=False, default=str)
-        except Exception:
-            rendered = str(payload)
-        if isinstance(payload, dict) and any(
-            key in payload for key in ("error", "exception", "isError")
-        ):
-            return {"status": "error", "summary": rendered[:240]}
+            return {"status": "error", "summary": " ".join(rendered.split())[:180]}
+        explicit_success = (
+            payload.get("success") is True
+            or payload.get("ok") is True
+            or str(payload.get("status", "")).strip().lower() in ("success", "succeeded", "ok")
+        )
+        candidate = payload.get("result", payload)
+        rendered = json.dumps(candidate, ensure_ascii=False, default=str) if isinstance(candidate, (dict, list)) else str(candidate)
+    elif isinstance(payload, (list, tuple)):
+        rendered = json.dumps(payload, ensure_ascii=False, default=str)
     else:
         rendered = str(payload)
     compact = " ".join(rendered.split())
@@ -327,8 +332,13 @@ def _tool_result_evidence(response):
         "error:", "exception:", "تعذر", "فشل", "مرفوض", "تم رفض",
         "غير متاح", "لم يتمكن", "لم أتمكن",
     )
-    status = "error" if any(marker in lowered for marker in failure_markers) else "returned"
-    return {"status": status, "summary": compact[:240]}
+    if any(marker in lowered for marker in failure_markers):
+        status = "error"
+    elif explicit_success:
+        status = "verified_success"
+    else:
+        status = "returned_unverified"
+    return {"status": status, "summary": compact[:180]}
 
 
 def _run_once(message, model, mems="", hist="", user="مصطفى"):
@@ -353,13 +363,14 @@ def _run_once(message, model, mems="", hist="", user="مصطفى"):
         ):
             try:
                 for call in event.get_function_calls():
-                    tool_calls.append(call.name)
+                    tool_calls.append({"tool": getattr(call, "name", "unknown"), "call_id": getattr(call, "id", None)})
             except Exception:
                 pass
             try:
                 for result in event.get_function_responses():
                     evidence = _tool_result_evidence(result)
                     evidence["tool"] = getattr(result, "name", "unknown")
+                    evidence["call_id"] = getattr(result, "id", None)
                     tool_results.append(evidence)
             except Exception:
                 pass
@@ -372,23 +383,21 @@ def _run_once(message, model, mems="", hist="", user="مصطفى"):
             "results": tool_results,
             "call_count": len(tool_calls),
             "result_count": len(tool_results),
-            "successful_results": sum(1 for item in tool_results if item["status"] == "returned"),
+            "verified_successes": sum(1 for item in tool_results if item["status"] == "verified_success"),
+            "unverified_returns": sum(1 for item in tool_results if item["status"] == "returned_unverified"),
             "failed_results": sum(1 for item in tool_results if item["status"] == "error"),
         }
         _get_media()["tool_trace"] = trace
         if reply:
-            proof = ", ".join(tool_calls) if tool_calls else "لا شيء"
-            result_proof = (
-                f"النتائج المستلمة: {len(tool_results)}؛ "
-                f"نتائج أعادت محتوى: {trace['successful_results']}؛ "
-                f"نتائج أخفقت: {trace['failed_results']}"
-            )
-            reply = reply + "\n\n[الأدوات التي استدعيت فعلياً: " + proof + "]"
-            reply += "\n[" + result_proof + "]"
+            proof = ", ".join(item["tool"] for item in tool_calls) if tool_calls else "لا شيء"
+            reply += "\n\n[سجل الأدوات الفعلي: " + proof + "]"
+            reply += f"\n[الاستدعاءات: {len(tool_calls)}؛ الردود: {len(tool_results)}؛ نجاحات مؤكدة ببنية صريحة: {trace['verified_successes']}؛ نتائج غير متحقق منها: {trace['unverified_returns']}؛ أخطاء: {trace['failed_results']}]"
+            for item in tool_results:
+                reply += f"\n[نتيجة {item['tool']}: {item['status']} — {item['summary']}]"
             if len(tool_results) < len(tool_calls):
-                reply += "\n[تنبيه: بعض استدعاءات الأدوات لا تملك نتيجة مسجلة؛ لا تعتبر مكتملة.]"
-            reply += "\n[ملاحظة: استلام نتيجة لا يعني صحة كل ادعاء؛ يجب أن تطابق النتيجة المهمة المذكورة.]"
-            reply = reply + "\n[النموذج: " + model + "]"
+                reply += "\n[تنبيه: توجد استدعاءات بلا رد مطابق؛ لا تُحسب مكتملة.]"
+            reply += "\n[ملاحظة: وصول نص من الأداة لا يثبت نجاح المهمة ولا صحة كل ادعاء.]"
+            reply += "\n[النموذج: " + model + "]"
         return reply
 
     text = asyncio.run(asyncio.wait_for(run(), timeout=40))
