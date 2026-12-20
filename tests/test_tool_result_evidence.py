@@ -23,9 +23,10 @@ class ToolResultEvidenceTests(unittest.TestCase):
         self.assertEqual(result["status"], "verified_success")
         self.assertNotIn("private result", result["summary"])
 
-    def test_textual_failure_is_not_success(self):
-        result = _tool_result_evidence("تعذر جلب قائمة المقالات")
-        self.assertEqual(result["status"], "returned_unverified")
+    def test_textual_failure_is_failed_without_echoing_content(self):
+        result = _tool_result_evidence("تعذر جلب قائمة المقالات: private detail")
+        self.assertEqual(result["status"], "error")
+        self.assertNotIn("private detail", result["summary"])
 
     def test_function_response_object_is_supported(self):
         result = _tool_result_evidence(SimpleNamespace(response={"count": 3}))
