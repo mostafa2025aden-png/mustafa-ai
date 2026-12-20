@@ -12,10 +12,15 @@ class ToolResultEvidenceTests(unittest.TestCase):
         result = _tool_result_evidence({"error": "permission denied"})
         self.assertEqual(result["status"], "error")
 
-    def test_successful_response_is_recorded_as_returned(self):
-        result = _tool_result_evidence({"posts": 12, "status": "ok"})
-        self.assertEqual(result["status"], "returned")
+    def test_plain_data_is_returned_but_not_verified_success(self):
+        result = _tool_result_evidence({"posts": 12})
+        self.assertEqual(result["status"], "returned_unverified")
         self.assertIn('"posts": 12', result["summary"])
+
+    def test_explicit_success_schema_is_verified(self):
+        result = _tool_result_evidence({"success": True, "result": "created"})
+        self.assertEqual(result["status"], "verified_success")
+        self.assertEqual(result["summary"], "created")
 
     def test_textual_failure_is_not_success(self):
         result = _tool_result_evidence("تعذر جلب قائمة المقالات")
@@ -23,7 +28,7 @@ class ToolResultEvidenceTests(unittest.TestCase):
 
     def test_function_response_object_is_supported(self):
         result = _tool_result_evidence(SimpleNamespace(response={"count": 3}))
-        self.assertEqual(result["status"], "returned")
+        self.assertEqual(result["status"], "returned_unverified")
 
 
 if __name__ == "__main__":
