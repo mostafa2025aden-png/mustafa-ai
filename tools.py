@@ -475,39 +475,83 @@ def make_video(script, prompt):
             print(f"Cloudflare real-video generation failed: {type(exc).__name__}")
             return ""
 
-    # Honest compatibility fallback: this is a still-image slideshow, not AI-generated motion.
+    # Honest compatibility fallback: a validated still-image slideshow, not AI-generated motion.
     os.makedirs("static/outputs", exist_ok=True)
     ts = int(time.time())
     clean = re.sub(r"\s+", " ", re.sub(r"[^\u0600-\u06FF0-9\s،؟.]", " ", script)).strip()
+    if not clean:
+        return ""
     job_tag = uuid.uuid4().hex[:12]
     aud = os.path.join("static", "outputs", f"tmp_a_{job_tag}.mp3")
-    vname = f"vid_{ts}_{uuid.uuid4().hex[:12]}.mp4"
+    vname = f"vid_{ts}_{job_tag}.mp4"
     vpath = os.path.join("static", "outputs", vname)
-    p = "image." + "pollinations." + "ai/prompt"
-    subprocess.run(["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean, "--write-media", aud], check=True)
-    clips, temps = [], [aud]
-    angles = ["cinematic wide shot", "dynamic close up", "dramatic lighting angle"]
-    for i, ang in enumerate(angles):
-        ip = os.path.join("static", "outputs", f"tmp_i_{job_tag}_{i}.jpg")
-        cp = os.path.join("static", "outputs", f"tmp_c_{job_tag}_{i}.mp4")
-        temps.extend([ip, cp])
-        r = requests.get(f"https://{p}/{urllib.parse.quote(prompt[:45])}%20{urllib.parse.quote(ang)}?width=1024&height=1024&nologo=true&seed={ts+i*7}", headers=H, timeout=60)
-        if r.status_code != 200 or len(r.content) < 1024:
-            raise RuntimeError(f"فشل إنشاء صورة المشهد رقم {i + 1}.")
-        with open(ip, "wb") as image_file:
-            image_file.write(r.content)
-        vf = "scale=1024:1024,zoompan=z='min(zoom+0.0015,1.15)':d=75:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1024x1024"
-        subprocess.run([FFMPEG, "-y", "-i", ip, "-vf", vf, "-t", "2.5", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", cp], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        clips.append(cp)
-    lf = os.path.join("static", "outputs", f"tmp_l_{job_tag}.txt")
-    temps.append(lf)
-    with open(lf, "w", encoding="utf-8") as list_file:
-        list_file.writelines([f"file '{os.path.abspath(c)}'\n" for c in clips])
-    subprocess.run([FFMPEG, "-y", "-f", "concat", "-safe", "0", "-i", lf, "-i", aud, "-c:v", "copy", "-c:a", "aac", "-shortest", vpath], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for path in temps:
-        if os.path.exists(path):
-            os.remove(path)
-    return f"/static/outputs/{vname}"
+    temps = [aud]
+    try:
+        subprocess.run(
+            ["edge-tts", "--voice", "ar-SA-HamedNeural", "--text", clean[:2000], "--write-media", aud],
+            check=True, timeout=60, capture_output=True,
+        )
+        if not os.path.isfile(aud) or os.path.getsize(aud) < 256:
+            raise RuntimeError("تعذر إنشاء التعليق الصوتي للفيديو.")
+
+        from video_fallback import normalize_video_frame
+        clips = []
+        angles = ["cinematic wide shot", "dynamic close up", "dramatic lighting angle"]
+        for i, angle in enumerate(angles):
+            image_path = os.path.join("static", "outputs", f"tmp_i_{job_tag}_{i}.jpg")
+            clip_path = os.path.join("static", "outputs", f"tmp_c_{job_tag}_{i}.mp4")
+            temps.extend([image_path, clip_path])
+            image_endpoint = "image." + "pollinations." + "ai/prompt"
+            image_url = (
+                f"https://{image_endpoint}/{urllib.parse.quote(str(prompt or '')[:45])}"
+                f"%20{urllib.parse.quote(angle)}?width=1024&height=1024&nologo=true&seed={ts+i*7}"
+            )
+            response = requests.get(image_url, headers=H, timeout=60)
+            if response.status_code != 200:
+                raise RuntimeError(f"تعذر جلب صورة المشهد رقم {i + 1}.")
+            frame_bytes = normalize_video_frame(response.content)
+            if not frame_bytes:
+                raise RuntimeError(f"استجابة المشهد رقم {i + 1} ليست صورة صالحة.")
+            with open(image_path, "wb") as image_file:
+                image_file.write(frame_bytes)
+            vf = "scale=1024:1024,zoompan=z='min(zoom+0.0015,1.15)':d=75:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1024x1024"
+            subprocess.run(
+                [FFMPEG, "-y", "-i", image_path, "-vf", vf, "-t", "2.5", "-c:v", "libx264",
+                 "-preset", "ultrafast", "-pix_fmt", "yuv420p", clip_path],
+                check=True, timeout=90, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            if not os.path.isfile(clip_path) or os.path.getsize(clip_path) < 1024:
+                raise RuntimeError(f"تعذر بناء مقطع المشهد رقم {i + 1}.")
+            clips.append(clip_path)
+
+        list_file = os.path.join("static", "outputs", f"tmp_l_{job_tag}.txt")
+        temps.append(list_file)
+        with open(list_file, "w", encoding="utf-8") as file_list:
+            file_list.writelines([f"file '{os.path.abspath(path)}'\n" for path in clips])
+        subprocess.run(
+            [FFMPEG, "-y", "-f", "concat", "-safe", "0", "-i", list_file, "-i", aud,
+             "-c:v", "copy", "-c:a", "aac", "-shortest", vpath],
+            check=True, timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        if not os.path.isfile(vpath) or os.path.getsize(vpath) < 10 * 1024:
+            raise RuntimeError("ملف الفيديو الناتج غير صالح أو فارغ.")
+        return f"/static/outputs/{vname}"
+    except Exception as exc:
+        print(f"Slideshow video generation failed: {type(exc).__name__}")
+        try:
+            if os.path.exists(vpath):
+                os.remove(vpath)
+        except OSError:
+            pass
+        return ""
+    finally:
+        for path in temps:
+            try:
+                if os.path.exists(path):
+                    os.remove(path)
+            except OSError:
+                pass
+
 
 def _get_blogger_token():
     client_id = (os.environ.get("BLOGGER_CLIENT_ID") or "").strip()
