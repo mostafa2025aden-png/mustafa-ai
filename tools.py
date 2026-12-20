@@ -533,7 +533,7 @@ def _build_blogger_image_html(image_src, title=""):
     src = str(image_src or "").strip()
     if not src:
         return "", None
-    if any(ord(ch) < 32 for ch in src) or any(ch in src for ch in ('"', "'", "<", ">", "\\\\")):
+    if any(ord(ch) < 32 for ch in src) or any(ch in src for ch in ('"', "'", "<", ">", chr(92))):
         return "", "رابط الصورة يحتوي محارف غير مسموحة."
     if src.lower().startswith("data:"):
         match = re.fullmatch(
