@@ -415,6 +415,11 @@ function startListening() {
 
 function speakLiveReply(text) {
   if (!isLiveActive) return;
+  if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+    document.getElementById('liveStatus').innerText = 'تم عرض الرد نصياً؛ هذا المتصفح لا يدعم القراءة الصوتية.';
+    startListening();
+    return;
+  }
 
   let cleanText = text
     .replace(/https?:\/\/\S+/gi, '')
