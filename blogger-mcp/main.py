@@ -1,11 +1,13 @@
+import base64
 import hashlib
+import html
 import hmac
 import json
 import os
 import secrets
 import time
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from fastmcp import FastMCP
 from google.auth.transport.requests import Request
@@ -129,15 +131,254 @@ def update_post(post_id: str, title: str | None = None, content: str | None = No
     return _blogger().posts().patch(blogId=_blog_id(blog_id), postId=post_id, body=changes).execute()
 
 
+
+
+# Minimal MCP-compatible OAuth 2.1 authorization server.
+# Authorization codes and dynamic client registrations are process-local; clients
+# can re-register after a service restart. Access tokens are stateless HMAC JWTs.
+_OAUTH_CLIENTS: dict[str, dict[str, Any]] = {}
+_OAUTH_CODES: dict[str, dict[str, Any]] = {}
+_OAUTH_LOGINS: dict[str, dict[str, Any]] = {}
+_OAUTH_ISSUER = ""
+_OAUTH_ACCESS_TTL = 3600
+_OAUTH_CODE_TTL = 300
+_OAUTH_LOGIN_TTL = 300
+
+
+def _b64u(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _unb64u(value: str) -> bytes:
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def _oauth_base(request: StarletteRequest) -> str:
+    return str(request.base_url).rstrip("/")
+
+
+def _oauth_resource(request: StarletteRequest) -> str:
+    return _oauth_base(request) + "/mcp"
+
+
+def _oauth_signing_key() -> bytes:
+    _require_env("MCP_SECRET")
+    return hashlib.sha256(("mustafa-blogger-mcp-oauth-v1:" + os.environ["MCP_SECRET"]).encode()).digest()
+
+
+def _jwt_encode(claims: dict[str, Any]) -> str:
+    header = _b64u(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
+    payload = _b64u(json.dumps(claims, separators=(",", ":")).encode())
+    signing_input = header + "." + payload
+    signature = hmac.new(_oauth_signing_key(), signing_input.encode(), hashlib.sha256).digest()
+    return signing_input + "." + _b64u(signature)
+
+
+def _jwt_decode(token: str, issuer: str, audience: str) -> dict[str, Any] | None:
+    try:
+        header, payload, signature = token.split(".")
+        signing_input = header + "." + payload
+        expected = hmac.new(_oauth_signing_key(), signing_input.encode(), hashlib.sha256).digest()
+        if not hmac.compare_digest(_unb64u(signature), expected):
+            return None
+        header_data = json.loads(_unb64u(header))
+        claims = json.loads(_unb64u(payload))
+        now = int(time.time())
+        if header_data != {"alg": "HS256", "typ": "JWT"}:
+            return None
+        if claims.get("iss") != issuer or claims.get("aud") != audience:
+            return None
+        if not isinstance(claims.get("exp"), int) or claims["exp"] <= now:
+            return None
+        if not isinstance(claims.get("iat"), int) or claims["iat"] > now + 30:
+            return None
+        if claims.get("scope") != "blogger":
+            return None
+        return claims
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+        return None
+
+
+def _valid_redirect_uri(uri: str) -> bool:
+    try:
+        parsed = urlsplit(uri)
+        if parsed.scheme == "https" and parsed.hostname:
+            return True
+        return parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+    except ValueError:
+        return False
+
+
+def _oauth_error(error: str, description: str, status: int = 400) -> JSONResponse:
+    return JSONResponse(
+        {"error": error, "error_description": description},
+        status_code=status,
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )
+
+
+async def oauth_protected_resource(request: StarletteRequest):
+    base = _oauth_base(request)
+    return JSONResponse({
+        "resource": base + "/mcp",
+        "authorization_servers": [base],
+        "scopes_supported": ["blogger"],
+        "bearer_methods_supported": ["header"],
+    }, headers={"Cache-Control": "public, max-age=300"})
+
+
+async def oauth_authorization_server(request: StarletteRequest):
+    base = _oauth_base(request)
+    return JSONResponse({
+        "issuer": base,
+        "authorization_endpoint": base + "/oauth/authorize",
+        "token_endpoint": base + "/oauth/token",
+        "registration_endpoint": base + "/oauth/register",
+        "response_types_supported": ["code"],
+        "response_modes_supported": ["query"],
+        "grant_types_supported": ["authorization_code"],
+        "token_endpoint_auth_methods_supported": ["none"],
+        "code_challenge_methods_supported": ["S256"],
+        "scopes_supported": ["blogger"],
+        "authorization_response_iss_parameter_supported": True,
+    }, headers={"Cache-Control": "public, max-age=300"})
+
+
+async def oauth_register(request: StarletteRequest):
+    try:
+        data = await request.json()
+    except Exception:
+        return _oauth_error("invalid_client_metadata", "A JSON client metadata object is required.")
+    if not isinstance(data, dict):
+        return _oauth_error("invalid_client_metadata", "A JSON client metadata object is required.")
+    redirects = data.get("redirect_uris")
+    if not isinstance(redirects, list) or not redirects or any(
+        not isinstance(uri, str) or not _valid_redirect_uri(uri) for uri in redirects
+    ):
+        return _oauth_error("invalid_redirect_uri", "redirect_uris must contain HTTPS URLs or localhost HTTP URLs.")
+    client_id = secrets.token_urlsafe(24)
+    client = {
+        "client_id": client_id,
+        "client_id_issued_at": int(time.time()),
+        "client_name": str(data.get("client_name") or "MCP Client")[:120],
+        "redirect_uris": redirects,
+        "grant_types": ["authorization_code"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+    }
+    _OAUTH_CLIENTS[client_id] = client
+    return JSONResponse(client, status_code=201, headers={"Cache-Control": "no-store"})
+
+
+async def oauth_authorize(request: StarletteRequest):
+    q = request.query_params
+    client_id = q.get("client_id", "")
+    redirect_uri = q.get("redirect_uri", "")
+    response_type = q.get("response_type", "")
+    challenge = q.get("code_challenge", "")
+    method = q.get("code_challenge_method", "")
+    state = q.get("state", "")
+    client = _OAUTH_CLIENTS.get(client_id)
+    if not client:
+        return _oauth_error("invalid_client", "The client_id is not registered.")
+    if redirect_uri not in client["redirect_uris"]:
+        return _oauth_error("invalid_request", "redirect_uri does not match the registered client URI.")
+    if response_type != "code" or method != "S256" or not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", challenge):
+        return _oauth_error("invalid_request", "Authorization code flow with PKCE S256 is required.")
+    resource = q.get("resource") or _oauth_resource(request)
+    if resource != _oauth_resource(request):
+        return _oauth_error("invalid_target", "The requested resource is not this MCP server.")
+    tx = secrets.token_urlsafe(32)
+    _OAUTH_LOGINS[tx] = {
+        "client_id": client_id, "redirect_uri": redirect_uri, "challenge": challenge,
+        "state": state, "resource": resource, "scope": "blogger", "expires": int(time.time()) + _OAUTH_LOGIN_TTL,
+    }
+    action = html.escape(_oauth_base(request) + "/oauth/authorize", quote=True)
+    return HTMLResponse(
+        "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Mustafa Blogger MCP sign in</title></head><body style='font:16px sans-serif;max-width:420px;margin:48px auto;padding:16px'>"
+        "<h2>تسجيل الدخول إلى Mustafa Blogger MCP</h2>"
+        "<p>أدخل كلمة سر MCP_SECRET للسماح لهذا العميل بالوصول إلى أدوات Blogger.</p>"
+        f"<form method='post' action='{action}'>"
+        f"<input type='hidden' name='transaction' value='{html.escape(tx, quote=True)}'>"
+        "<label for='secret'>MCP_SECRET</label><br>"
+        "<input id='secret' name='secret' type='password' autocomplete='current-password' required "
+        "style='box-sizing:border-box;width:100%;padding:12px;margin:10px 0'>"
+        "<button type='submit' style='padding:10px 18px'>متابعة</button></form></body></html>"
+    , headers={"Cache-Control": "no-store"})
+
+
+async def oauth_authorize_submit(request: StarletteRequest):
+    try:
+        raw = (await request.body()).decode("utf-8")
+        form = {key: values[-1] for key, values in parse_qs(raw, keep_blank_values=True).items()}
+    except Exception:
+        return _oauth_error("invalid_request", "Invalid form submission.")
+    tx = form.get("transaction", "")
+    secret = form.get("secret", "")
+    record = _OAUTH_LOGINS.pop(tx, None)
+    if not record or record["expires"] < int(time.time()):
+        return HTMLResponse("<h2>انتهت جلسة التفويض. أعد المحاولة من ChatGPT.</h2>", status_code=400)
+    expected = os.getenv("MCP_SECRET", "")
+    if not expected or not hmac.compare_digest(secret.encode(), expected.encode()):
+        return HTMLResponse(
+            "<h2>كلمة السر غير صحيحة</h2><p>ارجع وأعد بدء التفويض.</p>",
+            status_code=401, headers={"Cache-Control": "no-store"},
+        )
+    code = secrets.token_urlsafe(32)
+    _OAUTH_CODES[code] = {**record, "expires": int(time.time()) + _OAUTH_CODE_TTL}
+    separator = "&" if urlsplit(record["redirect_uri"]).query else "?"
+    location = record["redirect_uri"] + separator + urlencode({"code": code, "state": record["state"], "iss": _oauth_base(request)})
+    return RedirectResponse(location, status_code=302, headers={"Cache-Control": "no-store"})
+
+
+async def oauth_token(request: StarletteRequest):
+    try:
+        raw = (await request.body()).decode("utf-8")
+        form = {key: values[-1] for key, values in parse_qs(raw, keep_blank_values=True).items()}
+    except Exception:
+        return _oauth_error("invalid_request", "Invalid token request.")
+    if form.get("grant_type") != "authorization_code":
+        return _oauth_error("unsupported_grant_type", "Only authorization_code is supported.")
+    code = form.get("code", "")
+    record = _OAUTH_CODES.pop(code, None)
+    if not record or record["expires"] < int(time.time()):
+        return _oauth_error("invalid_grant", "The authorization code is invalid, expired, or already used.")
+    if form.get("client_id") != record["client_id"] or form.get("redirect_uri") != record["redirect_uri"]:
+        return _oauth_error("invalid_grant", "client_id or redirect_uri does not match the authorization request.")
+    verifier = form.get("code_verifier", "")
+    if not re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", verifier):
+        return _oauth_error("invalid_grant", "A valid PKCE code_verifier is required.")
+    calculated = _b64u(hashlib.sha256(verifier.encode()).digest())
+    if not hmac.compare_digest(calculated, record["challenge"]):
+        return _oauth_error("invalid_grant", "PKCE verification failed.")
+    now = int(time.time())
+    token = _jwt_encode({
+        "iss": _oauth_base(request), "sub": record["client_id"], "aud": record["resource"],
+        "iat": now, "exp": now + _OAUTH_ACCESS_TTL, "jti": secrets.token_urlsafe(16),
+        "client_id": record["client_id"], "scope": record["scope"],
+    })
+    return JSONResponse({
+        "access_token": token, "token_type": "Bearer", "expires_in": _OAUTH_ACCESS_TTL,
+        "scope": record["scope"],
+    }, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
+
+
 class BearerAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: StarletteRequest, call_next):
         if request.url.path == "/mcp" or request.url.path.startswith("/mcp/"):
-            expected = os.getenv("MCP_SECRET", "")
             supplied = request.headers.get("authorization", "")
             token = supplied[7:] if supplied.lower().startswith("bearer ") else ""
-            if not expected or not token or not hmac.compare_digest(token, expected):
-                return JSONResponse({"error": "Unauthorized"}, status_code=401,
-                                    headers={"WWW-Authenticate": "Bearer"})
+            issuer = _oauth_base(request)
+            claims = _jwt_decode(token, issuer, _oauth_resource(request)) if token else None
+            if not claims:
+                metadata = issuer + "/.well-known/oauth-protected-resource"
+                return JSONResponse(
+                    {"error": "Unauthorized", "error_description": "A valid OAuth access token is required."},
+                    status_code=401,
+                    headers={"WWW-Authenticate": f'Bearer resource_metadata="{metadata}"'},
+                )
+            request.scope["oauth_claims"] = claims
         return await call_next(request)
 
 
@@ -293,6 +534,12 @@ async def health(request: StarletteRequest):
 _mcp_app = mcp.http_app(path="/mcp")
 _mcp_app.add_middleware(BearerAuthMiddleware)
 app = Starlette(routes=[
+    Route("/.well-known/oauth-protected-resource", oauth_protected_resource, methods=["GET"]),
+    Route("/.well-known/oauth-authorization-server", oauth_authorization_server, methods=["GET"]),
+    Route("/oauth/register", oauth_register, methods=["POST"]),
+    Route("/oauth/authorize", oauth_authorize, methods=["GET"]),
+    Route("/oauth/authorize", oauth_authorize_submit, methods=["POST"]),
+    Route("/oauth/token", oauth_token, methods=["POST"]),
     Route("/health", health, methods=["GET"]),
     Route("/auth/google", auth_google, methods=["GET"]),
     Route("/auth/google/callback", auth_google_callback, methods=["GET"]),
