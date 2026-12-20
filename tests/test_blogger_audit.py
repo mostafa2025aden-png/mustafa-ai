@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest.mock import Mock, patch
 
-from blogger_audit import analyze_blogger_posts, blogger_audit, format_blogger_audit_report
+from blogger_audit import analyze_blogger_posts, blogger_audit, confirmed_blogger_action, format_blogger_audit_report
 
 
 class BloggerAuditTests(unittest.TestCase):
@@ -38,6 +38,18 @@ class BloggerAuditTests(unittest.TestCase):
         self.assertIn("عدد المقالات التي جرى جلبها وتحليل محتواها: 2", report)
         self.assertEqual(get.call_count, 2)
         self.assertEqual(get.call_args.kwargs["params"]["pageToken"], "next")
+
+    def test_confirms_only_matching_successful_blogger_operation(self):
+        media = {"tool_results": [
+            {"tool": "blogger_manager_bot", "action": "list", "result": "تم جلب المقالات"},
+            {"tool": "blogger_manager_bot", "action": "update", "result": "تم تعديل المقال بنجاح! الرابط: https://example.com/post"},
+        ]}
+        self.assertEqual(confirmed_blogger_action(media, "update"), media["tool_results"][1]["result"])
+        self.assertEqual(confirmed_blogger_action(media, "post"), "")
+
+    def test_does_not_accept_model_text_as_publish_confirmation(self):
+        media = {"reply": "تم النشر بنجاح"}
+        self.assertEqual(confirmed_blogger_action(media, "post"), "")
 
     def test_ignores_script_and_style_text(self):
         content = "<script>" + ("hidden " * 500) + "</script><style>fake</style><p>قصير</p><h2>عنوان</h2>"
