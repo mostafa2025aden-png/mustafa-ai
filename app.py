@@ -772,6 +772,47 @@ def task_status(job_id):
     })
 
 @app.route("/chat", methods=["POST"])
+def _process_uploaded_image(upload):
+    """Decode, constrain, and re-encode an uploaded image before storage or model use."""
+    import io
+    import warnings
+    try:
+        from PIL import Image, ImageOps
+    except Exception:
+        return None, "", "", "معالجة الصور غير متاحة حالياً على الخادم."
+
+    max_bytes = int(os.environ.get("MAX_UPLOAD_BYTES", str(20 * 1024 * 1024)))
+    raw = upload.read(max_bytes + 1)
+    if not raw:
+        return None, "", "", "ملف الصورة فارغ."
+    if len(raw) > max_bytes:
+        return None, "", "", "حجم الصورة يتجاوز الحد المسموح."
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(raw)) as probe:
+                if probe.format not in {"JPEG", "PNG", "WEBP"}:
+                    return None, "", "", "صيغة الصورة غير مدعومة. استخدم JPG أو PNG أو WEBP."
+                width, height = probe.size
+                if width < 1 or height < 1 or width * height > 40_000_000:
+                    return None, "", "", "أبعاد الصورة كبيرة أو غير صالحة."
+                probe.verify()
+
+            with Image.open(io.BytesIO(raw)) as image:
+                image = ImageOps.exif_transpose(image)
+                image.thumbnail((4096, 4096))
+                has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
+                output = io.BytesIO()
+                if has_alpha:
+                    image.convert("RGBA").save(output, format="PNG", optimize=True)
+                    return output.getvalue(), "image/png", ".png", ""
+                image.convert("RGB").save(output, format="JPEG", quality=90, optimize=True)
+                return output.getvalue(), "image/jpeg", ".jpg", ""
+    except Exception:
+        return None, "", "", "تعذر قراءة الصورة؛ قد يكون الملف تالفاً أو غير صالح."
+
+
 def chat():
     if not session.get("is_owner"):
         return jsonify({"reply": "غير مصرح: يرجى تسجيل الدخول أولاً."}), 401
@@ -785,14 +826,15 @@ def chat():
     b64 = None
     mime = "image/jpeg"
     if im:
-        file_ext = os.path.splitext(im.filename)[1] or ".jpg"
-        unique_name = f"user_img_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}_{''.join(random.choices(string.ascii_lowercase + string.digits, k=6))}{file_ext}"
+        image_bytes, mime, file_ext, image_error = _process_uploaded_image(im)
+        if image_error:
+            return jsonify({"reply": image_error}), 400
+        unique_name = f"user_img_{uuid.uuid4().hex}{file_ext}"
         save_path = os.path.join("static/outputs", unique_name)
-        im.save(save_path)
+        with open(save_path, "wb") as image_file:
+            image_file.write(image_bytes)
         user_img_url = f"/static/outputs/{unique_name}"
-        im.seek(0)
-        b64 = base64.b64encode(im.read()).decode()
-        mime = im.mimetype or "image/jpeg"
+        b64 = base64.b64encode(image_bytes).decode("ascii")
     if not im and any(w in msg for w in ["صمم", "ارسم", "صورة", "تخيل"]):
         msg += "\n[System Instruction: User requested an image generation. You MUST call image_studio_bot immediately with a detailed English prompt.]"
     db = get_db()
