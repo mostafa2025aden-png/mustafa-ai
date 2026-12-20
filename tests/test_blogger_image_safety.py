@@ -49,7 +49,7 @@ class BloggerImageSafetyTests(unittest.TestCase):
         self.assertNotIn('alt="مصطفى" onerror=', block)
 
     def test_rejects_script_and_non_https_schemes(self):
-        for url in ("javascript:alert(1)", "http://example.com/a.jpg", "file:///etc/passwd"):
+        for url in ("javascript:alert(1)", "http://example.com/a.jpg", "file:///etc/passwd", "https://example.com\\\\evil.jpg"):
             block, error = self.build(url, "صورة")
             self.assertEqual(block, "")
             self.assertIsNotNone(error)
