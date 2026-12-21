@@ -566,6 +566,9 @@ def submit_sitemap(site_url: str, sitemap_url: str) -> dict[str, Any]:
 _OAUTH_ACCESS_TTL = 3600
 _OAUTH_CODE_TTL = 300
 _OAUTH_LOGIN_TTL = 300
+# Stateless signed refresh credentials survive process restarts and deployments.
+# They remain valid for ten years or until MCP_SECRET is rotated.
+_OAUTH_REFRESH_TTL = 10 * 365 * 24 * 3600
 
 
 def _b64u(data: bytes) -> str:
@@ -697,7 +700,7 @@ async def oauth_authorization_server(request: StarletteRequest):
         "registration_endpoint": base + "/oauth/register",
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],
-        "grant_types_supported": ["authorization_code"],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
         "token_endpoint_auth_methods_supported": ["none"],
         "code_challenge_methods_supported": ["S256"],
         "scopes_supported": ["blogger"],
@@ -729,7 +732,7 @@ async def oauth_register(request: StarletteRequest):
         "client_id_issued_at": now,
         "client_name": str(data.get("client_name") or "MCP Client")[:120],
         "redirect_uris": redirects,
-        "grant_types": ["authorization_code"],
+        "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],
         "token_endpoint_auth_method": "none",
     }, status_code=201, headers={"Cache-Control": "no-store"})
@@ -808,8 +811,40 @@ async def oauth_token(request: StarletteRequest):
         form = {key: values[-1] for key, values in parse_qs(raw, keep_blank_values=True).items()}
     except Exception:
         return _oauth_error("invalid_request", "Invalid token request.")
-    if form.get("grant_type") != "authorization_code":
-        return _oauth_error("unsupported_grant_type", "Only authorization_code is supported.")
+    grant_type = form.get("grant_type", "")
+    if grant_type == "refresh_token":
+        refresh = _signed_payload_decode(form.get("refresh_token", ""), "oauth-refresh")
+        client_id = form.get("client_id", "")
+        resource = _oauth_resource(request)
+        if (
+            not refresh
+            or not client_id
+            or client_id != refresh.get("client_id")
+            or refresh.get("resource") != resource
+            or refresh.get("scope") != "blogger"
+        ):
+            return _oauth_error("invalid_grant", "The refresh token is invalid, expired, or was issued to another client.")
+        requested_resource = form.get("resource")
+        if requested_resource and requested_resource != resource:
+            return _oauth_error("invalid_target", "The requested resource is not this MCP server.")
+        requested_scope = form.get("scope")
+        if requested_scope and requested_scope != refresh["scope"]:
+            return _oauth_error("invalid_scope", "The requested scope exceeds the original authorization.")
+        now = int(time.time())
+        access_token = _jwt_encode({
+            "iss": _oauth_base(request), "sub": client_id, "aud": resource,
+            "iat": now, "exp": now + _OAUTH_ACCESS_TTL, "jti": secrets.token_urlsafe(16),
+            "client_id": client_id, "scope": refresh["scope"],
+        })
+        return JSONResponse({
+            "access_token": access_token,
+            "token_type": "Bearer",
+            "expires_in": _OAUTH_ACCESS_TTL,
+            "refresh_token": form["refresh_token"],
+            "scope": refresh["scope"],
+        }, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
+    if grant_type != "authorization_code":
+        return _oauth_error("unsupported_grant_type", "Supported grants are authorization_code and refresh_token.")
     record = _signed_payload_decode(form.get("code", ""), "oauth-code")
     if not record:
         return _oauth_error("invalid_grant", "The authorization code is invalid or expired.")
@@ -827,8 +862,19 @@ async def oauth_token(request: StarletteRequest):
         "iat": now, "exp": now + _OAUTH_ACCESS_TTL, "jti": secrets.token_urlsafe(16),
         "client_id": record["client_id"], "scope": record["scope"],
     })
+    refresh_token = _signed_payload_encode({
+        "client_id": record["client_id"],
+        "resource": record["resource"],
+        "scope": record["scope"],
+        "iat": now,
+        "exp": now + _OAUTH_REFRESH_TTL,
+        "jti": secrets.token_urlsafe(24),
+    }, "oauth-refresh")
     return JSONResponse({
-        "access_token": token, "token_type": "Bearer", "expires_in": _OAUTH_ACCESS_TTL,
+        "access_token": token,
+        "token_type": "Bearer",
+        "expires_in": _OAUTH_ACCESS_TTL,
+        "refresh_token": refresh_token,
         "scope": record["scope"],
     }, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
 
