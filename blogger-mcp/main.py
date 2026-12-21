@@ -23,7 +23,10 @@ from starlette.requests import Request as StarletteRequest
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.routing import Mount, Route
 
-SCOPES = ["https://www.googleapis.com/auth/blogger"]
+SCOPES = [
+    "https://www.googleapis.com/auth/blogger",
+    "https://www.googleapis.com/auth/webmasters",
+]
 GOOGLE_AUTH_URI = "https://accounts.google.com/o/oauth2/auth"
 GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
 REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "").strip()
@@ -325,14 +328,25 @@ def get_stats(blog_id: str | None = None, date_range: list[str] | None = None) -
 
 @mcp.tool
 def request_indexing(url: str, site_url: str, language_code: str = "en-US") -> dict[str, Any]:
-    """Deferred: Search Console URL Inspection requires the webmasters OAuth scope. No individual URL indexing-request endpoint is provided by the Search Console API; after grouped consent this tool can inspect status, not request indexing."""
+    """Inspect a URL's Google Search indexing state through the official Search Console URL Inspection API. Google does not expose a general URL indexing-request endpoint for Blogger pages; this tool reports inspection status and does not claim to submit a crawl request."""
+    if not url.strip() or not site_url.strip():
+        raise ValueError("url and site_url are required.")
+    response = AuthorizedSession(_credentials()).post(
+        "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect",
+        json={"inspectionUrl": url.strip(), "siteUrl": site_url.strip(), "languageCode": language_code},
+        timeout=45,
+    )
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = {"raw": response.text}
     return {
-        "available": False,
+        "available": response.ok,
+        "inspection_performed": response.ok,
         "indexing_request_submitted": False,
-        "reason": "Search Console access is deferred until the webmasters scope is added in a future grouped Google authorization.",
-        "official_alternative": "Use Blogger sitemap publishing where available, or Search Console UI > URL Inspection > Request indexing. The API URL Inspection method only checks indexed state and does not submit an indexing request.",
-        "url": url,
-        "site_url": site_url,
+        "status_code": response.status_code,
+        "result": payload,
+        "note": "URL Inspection checks Google's indexed state; it does not submit an indexing request.",
     }
 
 
@@ -452,13 +466,28 @@ def get_blog_settings(blog_id: str | None = None) -> dict[str, Any]:
 
 @mcp.tool
 def submit_sitemap(site_url: str, sitemap_url: str) -> dict[str, Any]:
-    """Deferred: submitting a sitemap through the official Search Console Sitemaps API requires the webmasters OAuth scope; no additional Google consent is requested now."""
+    """Submit or update a sitemap for a verified Search Console property using the official Search Console Sitemaps API."""
+    if not site_url.strip() or not sitemap_url.strip():
+        raise ValueError("site_url and sitemap_url are required.")
+    response = AuthorizedSession(_credentials()).put(
+        "https://searchconsole.googleapis.com/webmasters/v3/sites/"
+        + quote(site_url.strip(), safe="") + "/sitemaps/" + quote(sitemap_url.strip(), safe=""),
+        timeout=45,
+    )
+    if response.status_code == 204:
+        payload: Any = {}
+    else:
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = {"raw": response.text}
     return {
-        "available": False,
-        "submitted": False,
-        "reason": "Search Console access is deferred until the webmasters scope is added in a future grouped Google authorization.",
+        "available": True,
+        "submitted": response.ok,
+        "status_code": response.status_code,
         "site_url": site_url,
         "sitemap_url": sitemap_url,
+        "result": payload,
     }
 
 
