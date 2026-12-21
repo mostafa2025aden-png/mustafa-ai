@@ -28,7 +28,6 @@ GOOGLE_AUTH_URI = "https://accounts.google.com/o/oauth2/auth"
 GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
 REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "").strip()
 MCP_SECRET = os.getenv("MCP_SECRET", "")
-BLOG_ID = os.getenv("BLOG_ID", "").strip()
 
 mcp = FastMCP("Mustafa Blogger MCP", stateless_http=True, json_response=True)
 
@@ -58,10 +57,22 @@ def _blogger():
 
 
 def _blog_id(blog_id: str | None = None) -> str:
-    value = blog_id or BLOG_ID
-    if not value:
-        raise ValueError("BLOG_ID is not configured and no blog_id was supplied.")
-    return value
+    if blog_id and blog_id.strip():
+        return blog_id.strip()
+    result = _blogger().blogs().listByUser(userId="self").execute()
+    blogs = result.get("items", [])
+    if not blogs:
+        raise ValueError("No Blogger blogs are available to the connected Google account.")
+    if len(blogs) == 1:
+        return str(blogs[0]["id"])
+    choices = [
+        {"name": item.get("name", "Untitled blog"), "id": str(item.get("id", ""))}
+        for item in blogs
+    ]
+    raise ValueError(
+        "More than one Blogger blog is available. Specify blog_id to choose one. "
+        f"Available blogs: {choices}"
+    )
 
 
 @mcp.tool
