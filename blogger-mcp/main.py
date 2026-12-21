@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import time
+from datetime import date, timedelta
 from typing import Any
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
@@ -323,9 +324,74 @@ def mark_spam(post_id: str, comment_id: str, blog_id: str | None = None) -> dict
 
 @mcp.tool
 def get_stats(blog_id: str | None = None, date_range: list[str] | None = None) -> dict[str, Any]:
-    """Get official Blogger page-view statistics. date_range accepts values such as all, 30days, or 7days."""
-    ranges = date_range or ["all"]
-    return _blogger().pageviews().get(blogId=_blog_id(blog_id), range=ranges).execute()
+    """Get real Google Search performance metrics (clicks, impressions, CTR, average position) from Search Console. date_range accepts all, 30days, 7days, or [startDate, endDate]."""
+    resolved_blog_id = _blog_id(blog_id)
+    blog = _blogger().blogs().get(blogId=resolved_blog_id).execute()
+    site_url = (blog.get("url") or "").strip()
+    if not site_url:
+        raise ValueError("The selected Blogger blog has no URL; cannot match its Search Console property.")
+
+    requested = date_range or ["30days"]
+    if len(requested) == 2 and all(re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", item) for item in requested):
+        start_date, end_date = requested
+        range_label = "custom"
+    else:
+        token = (requested[0] if requested else "30days").strip().lower()
+        end = date.today() - timedelta(days=3)  # Search Console data is delayed; avoid incomplete recent days.
+        if token == "all":
+            start = end - timedelta(days=480)  # Search Analytics retains up to 16 months.
+        elif token in ("7days", "7d", "week"):
+            start = end - timedelta(days=7)
+        elif token in ("30days", "30d", "month"):
+            start = end - timedelta(days=30)
+        elif token in ("90days", "90d"):
+            start = end - timedelta(days=90)
+        else:
+            raise ValueError("date_range must be all, 7days, 30days, 90days, or [YYYY-MM-DD, YYYY-MM-DD].")
+        start_date, end_date, range_label = start.isoformat(), end.isoformat(), token
+
+    endpoint = (
+        "https://www.googleapis.com/webmasters/v3/sites/"
+        + quote(site_url, safe="")
+        + "/searchAnalytics/query"
+    )
+    response = AuthorizedSession(_credentials()).post(
+        endpoint,
+        json={"startDate": start_date, "endDate": end_date, "type": "web", "dataState": "final", "rowLimit": 1},
+        timeout=45,
+    )
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = {"raw": response.text}
+    if not response.ok:
+        message = payload.get("error", {}).get("message", "Search Console API request failed.") if isinstance(payload, dict) else "Search Console API request failed."
+        raise RuntimeError(f"Search Console statistics failed (HTTP {response.status_code}): {message}")
+
+    rows = payload.get("rows") or []
+    clicks = sum(float(row.get("clicks", 0)) for row in rows)
+    impressions = sum(float(row.get("impressions", 0)) for row in rows)
+    ctr = (clicks / impressions) if impressions else 0.0
+    if len(rows) == 1:
+        position = float(rows[0].get("position", 0))
+    else:
+        weighted = sum(float(row.get("position", 0)) * float(row.get("impressions", 0)) for row in rows)
+        position = weighted / impressions if impressions else 0.0
+
+    return {
+        "source": "Google Search Console Search Analytics API",
+        "blog_id": resolved_blog_id,
+        "blog_url": site_url,
+        "date_range": {"label": range_label, "start_date": start_date, "end_date": end_date},
+        "clicks": int(clicks) if clicks.is_integer() else clicks,
+        "impressions": int(impressions) if impressions.is_integer() else impressions,
+        "ctr": ctr,
+        "ctr_percent": round(ctr * 100, 2),
+        "average_position": round(position, 2),
+        "rows_returned": len(rows),
+        "data_state": "final",
+        "note": "These are Google organic web-search metrics, not total Blogger page views. Search Console may return no rows when there is no reportable search activity in the selected period.",
+    }
 
 
 @mcp.tool
