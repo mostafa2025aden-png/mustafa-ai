@@ -71,9 +71,9 @@ def api_request(
     query: dict[str, Any] | None = None,
     body: dict[str, Any] | list[Any] | None = None,
 ) -> dict[str, Any]:
-    """Call an official Blogger API v3 endpoint using the connected Google account. Supports GET, POST, PUT, and DELETE; path must begin with /blogger/v3/. Search Console is intentionally deferred until its OAuth scope is added with the next grouped Google consent."""
+    """Call an official Blogger API v3 endpoint using the connected Google account. Supports GET, POST, PUT, and DELETE; path must begin with /v3/. Search Console is intentionally deferred until its OAuth scope is added with the next grouped Google consent."""
     method_key = method.strip().upper()
-    prefix = "/blogger/v3/"
+    prefix = "/v3/"
     base = "https://blogger.googleapis.com"
     if method_key not in {"GET", "POST", "PUT", "DELETE"}:
         raise ValueError("method must be GET, POST, PUT, or DELETE.")
