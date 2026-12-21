@@ -880,6 +880,87 @@ async def oauth_token(request: StarletteRequest):
 
 
 
+# Facebook Page integration. Tokens are read only from Render environment variables.
+FB_GRAPH_API_VERSION = os.getenv("FB_GRAPH_API_VERSION", "v23.0").strip()
+
+
+def _facebook_config() -> tuple[str, str]:
+    missing = [key for key in ("FB_PAGE_ID", "FB_PAGE_TOKEN") if not os.getenv(key)]
+    if missing:
+        raise RuntimeError("Facebook integration is not configured; missing environment variable(s): " + ", ".join(missing))
+    return os.environ["FB_PAGE_ID"].strip(), os.environ["FB_PAGE_TOKEN"].strip()
+
+
+def _facebook_request(method: str, endpoint: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
+    page_id, token = _facebook_config()
+    import requests
+
+    url = f"https://graph.facebook.com/{FB_GRAPH_API_VERSION}/{endpoint.lstrip('/')}"
+    headers = {"Authorization": f"Bearer {token}"}
+    try:
+        response = requests.request(
+            method, url, headers=headers, data=data or {}, timeout=30
+        )
+        payload = response.json()
+    except requests.RequestException as exc:
+        raise RuntimeError(f"Facebook Graph API network error ({type(exc).__name__}).") from None
+    except ValueError:
+        raise RuntimeError("Facebook Graph API returned a non-JSON response.") from None
+    if not response.ok or (isinstance(payload, dict) and payload.get("error")):
+        error = payload.get("error", {}) if isinstance(payload, dict) else {}
+        code = error.get("code", "unknown")
+        subcode = error.get("error_subcode")
+        # Never include Graph API messages or request URLs: they may contain secrets.
+        raise RuntimeError(f"Facebook Graph API request failed (HTTP {response.status_code}, code {code}, subcode {subcode}).")
+    if not isinstance(payload, dict):
+        raise RuntimeError("Facebook Graph API returned an unexpected response.")
+    return payload
+
+
+@mcp.tool
+def facebook_page_info() -> dict[str, Any]:
+    """Return basic information about the configured Facebook Page. The page token is never returned."""
+    page_id, _ = _facebook_config()
+    result = _facebook_request("GET", page_id, {"fields": "id,name,category,link"})
+    return {
+        "id": result.get("id"),
+        "name": result.get("name"),
+        "category": result.get("category"),
+        "link": result.get("link"),
+    }
+
+
+@mcp.tool
+def facebook_post(message: str, link: str | None = None, image_url: str | None = None) -> dict[str, Any]:
+    """Publish a post to the configured Facebook Page, optionally with a link and/or public HTTPS image URL. Returns only the post identifier and permalink when available."""
+    if not isinstance(message, str) or not message.strip():
+        raise ValueError("message is required.")
+    if link:
+        parsed_link = urlsplit(link.strip())
+        if parsed_link.scheme not in {"http", "https"} or not parsed_link.netloc or parsed_link.username or parsed_link.password:
+            raise ValueError("link must be a valid public HTTP(S) URL.")
+    if image_url:
+        parsed_image = urlsplit(image_url.strip())
+        if parsed_image.scheme != "https" or not parsed_image.netloc or parsed_image.username or parsed_image.password:
+            raise ValueError("image_url must be a public HTTPS URL.")
+        caption = message.strip()
+        if link:
+            caption += "\\n\\n" + link.strip()
+        result = _facebook_request("POST", f"{_facebook_config()[0]}/photos", {
+            "url": image_url.strip(),
+            "caption": caption,
+            "published": "true",
+        })
+        post_id = result.get("post_id") or result.get("id")
+    else:
+        data: dict[str, Any] = {"message": message.strip()}
+        if link:
+            data["link"] = link.strip()
+        result = _facebook_request("POST", f"{_facebook_config()[0]}/feed", data)
+        post_id = result.get("id")
+    return {"published": True, "post_id": post_id}
+
+
 
 class BearerAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: StarletteRequest, call_next):
