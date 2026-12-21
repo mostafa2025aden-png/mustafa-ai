@@ -23,7 +23,7 @@ from starlette.requests import Request as StarletteRequest
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.routing import Mount, Route
 
-SCOPES = ["https://www.googleapis.com/auth/blogger", "https://www.googleapis.com/auth/webmasters"]
+SCOPES = ["https://www.googleapis.com/auth/blogger"]
 GOOGLE_AUTH_URI = "https://accounts.google.com/o/oauth2/auth"
 GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
 REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "").strip()
@@ -66,23 +66,15 @@ def _blog_id(blog_id: str | None = None) -> str:
 
 @mcp.tool
 def api_request(
-    api: str,
     method: str,
     path: str,
     query: dict[str, Any] | None = None,
     body: dict[str, Any] | list[Any] | None = None,
 ) -> dict[str, Any]:
-    """Call an official Blogger API v3 or Search Console API v3 endpoint using the connected Google account. api must be blogger or search_console; method must be GET, POST, PUT, or DELETE; path must be a relative API path under the selected API prefix. Returns the HTTP status and parsed response body. Search Console access requires Google reauthorization with the webmasters scope."""
-    api_key = api.strip().lower()
+    """Call an official Blogger API v3 endpoint using the connected Google account. Supports GET, POST, PUT, and DELETE; path must begin with /blogger/v3/. Search Console is intentionally deferred until its OAuth scope is added with the next grouped Google consent."""
     method_key = method.strip().upper()
-    if api_key == "blogger":
-        base = "https://blogger.googleapis.com"
-        prefix = "/blogger/v3/"
-    elif api_key in {"search_console", "search-console", "searchconsole"}:
-        base = "https://www.googleapis.com"
-        prefix = "/webmasters/v3/"
-    else:
-        raise ValueError("api must be 'blogger' or 'search_console'.")
+    prefix = "/blogger/v3/"
+    base = "https://blogger.googleapis.com"
     if method_key not in {"GET", "POST", "PUT", "DELETE"}:
         raise ValueError("method must be GET, POST, PUT, or DELETE.")
     if not isinstance(path, str) or not path.startswith(prefix) or path.startswith("//") or "?" in path or "#" in path:
@@ -93,8 +85,7 @@ def api_request(
         raise ValueError("query must be an object.")
     if body is not None and not isinstance(body, (dict, list)):
         raise ValueError("body must be a JSON object or array.")
-    session = AuthorizedSession(_credentials())
-    response = session.request(
+    response = AuthorizedSession(_credentials()).request(
         method_key, base + path, params=query or {},
         json=body if method_key in {"POST", "PUT"} else None, timeout=45,
     )
@@ -323,26 +314,14 @@ def get_stats(blog_id: str | None = None, date_range: list[str] | None = None) -
 
 @mcp.tool
 def request_indexing(url: str, site_url: str, language_code: str = "en-US") -> dict[str, Any]:
-    """The Search Console API cannot submit an individual URL for indexing. This performs the closest official API alternative: URL Inspection, which reports Google's indexed-state information but does NOT request indexing."""
-    if urlsplit(url).scheme not in {"http", "https"} or not urlsplit(url).netloc:
-        raise ValueError("url must be an absolute HTTP or HTTPS URL.")
-    if urlsplit(site_url).scheme not in {"http", "https"} or not urlsplit(site_url).netloc:
-        raise ValueError("site_url must be a Search Console property URL.")
-    session = AuthorizedSession(_credentials())
-    response = session.post(
-        "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect",
-        json={"inspectionUrl": url, "siteUrl": site_url, "languageCode": language_code},
-        timeout=45,
-    )
-    try:
-        payload = response.json()
-    except ValueError:
-        payload = response.text
+    """Deferred: Search Console URL Inspection requires the webmasters OAuth scope. No individual URL indexing-request endpoint is provided by the Search Console API; after grouped consent this tool can inspect status, not request indexing."""
     return {
-        "status_code": response.status_code,
+        "available": False,
         "indexing_request_submitted": False,
-        "note": "URL Inspection checks the URL; it does not request indexing. Submit the site's sitemap or use Search Console UI > URL Inspection > Request indexing.",
-        "body": payload,
+        "reason": "Search Console access is deferred until the webmasters scope is added in a future grouped Google authorization.",
+        "official_alternative": "Use Blogger sitemap publishing where available, or Search Console UI > URL Inspection > Request indexing. The API URL Inspection method only checks indexed state and does not submit an indexing request.",
+        "url": url,
+        "site_url": site_url,
     }
 
 
@@ -462,19 +441,14 @@ def get_blog_settings(blog_id: str | None = None) -> dict[str, Any]:
 
 @mcp.tool
 def submit_sitemap(site_url: str, sitemap_url: str) -> dict[str, Any]:
-    """Submit a sitemap to Google Search Console using the official Sitemaps API. Requires the webmasters OAuth scope and a verified property."""
-    if not site_url.strip() or not sitemap_url.strip():
-        raise ValueError("site_url and sitemap_url are required.")
-    endpoint = (
-        "https://www.googleapis.com/webmasters/v3/sites/"
-        + quote(site_url, safe="") + "/sitemaps/" + quote(sitemap_url, safe="")
-    )
-    response = AuthorizedSession(_credentials()).put(endpoint, timeout=45)
-    try:
-        payload = response.json()
-    except ValueError:
-        payload = response.text
-    return {"status_code": response.status_code, "body": payload, "sitemap_url": sitemap_url}
+    """Deferred: submitting a sitemap through the official Search Console Sitemaps API requires the webmasters OAuth scope; no additional Google consent is requested now."""
+    return {
+        "available": False,
+        "submitted": False,
+        "reason": "Search Console access is deferred until the webmasters scope is added in a future grouped Google authorization.",
+        "site_url": site_url,
+        "sitemap_url": sitemap_url,
+    }
 
 
 
