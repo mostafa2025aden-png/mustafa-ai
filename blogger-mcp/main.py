@@ -993,6 +993,107 @@ def instagram_info() -> dict[str, Any]:
     }
 
 
+def _facebook_diagnostic_get(endpoint: str, params: dict[str, Any], token: str) -> dict[str, Any]:
+    """Diagnostic-only Graph request. Never returns request URLs or token values."""
+    import requests
+    url = f"https://graph.facebook.com/{FB_GRAPH_API_VERSION}/{endpoint.lstrip('/')}"
+    try:
+        response = requests.get(
+            url,
+            headers={"Authorization": f"Bearer {token}"},
+            params=params,
+            timeout=30,
+        )
+        try:
+            payload = response.json()
+        except ValueError:
+            return {"ok": False, "http_status": response.status_code, "error": {"type": "NonJSONResponse"}}
+    except requests.RequestException as exc:
+        return {"ok": False, "error": {"type": type(exc).__name__}}
+    if not response.ok or (isinstance(payload, dict) and payload.get("error")):
+        err = payload.get("error", {}) if isinstance(payload, dict) else {}
+        return {
+            "ok": False,
+            "http_status": response.status_code,
+            "error": {
+                "type": err.get("type"),
+                "code": err.get("code"),
+                "error_subcode": err.get("error_subcode"),
+                "is_transient": err.get("is_transient"),
+                "fbtrace_id": err.get("fbtrace_id"),
+            },
+        }
+    return {"ok": True, "data": payload}
+
+
+@mcp.tool
+def instagram_diagnostics() -> dict[str, Any]:
+    """Safely diagnose Facebook Page token permissions and both Instagram Page connection fields. Never returns the page token or app secret."""
+    page_id, page_token = _facebook_config()
+    result: dict[str, Any] = {
+        "page_id": page_id,
+        "debug_token": None,
+        "page_fields": {},
+        "notes": [],
+    }
+
+    app_id = os.getenv("FB_APP_ID", "").strip()
+    app_secret = os.getenv("FB_APP_SECRET", "").strip()
+    if app_id and app_secret:
+        debug = _facebook_diagnostic_get(
+            "debug_token",
+            {"input_token": page_token, "access_token": f"{app_id}|{app_secret}"},
+            page_token,
+        )
+        if debug.get("ok") and isinstance(debug.get("data"), dict):
+            data = debug["data"].get("data", {})
+            result["debug_token"] = {
+                "ok": True,
+                "is_valid": data.get("is_valid"),
+                "app_id": data.get("app_id"),
+                "type": data.get("type"),
+                "application": data.get("application"),
+                "expires_at": data.get("expires_at"),
+                "data_access_expires_at": data.get("data_access_expires_at"),
+                "scopes": data.get("scopes", []),
+                "granular_scopes": data.get("granular_scopes", []),
+                "user_id": data.get("user_id"),
+                "profile_id": data.get("profile_id"),
+            }
+        else:
+            result["debug_token"] = debug
+    else:
+        result["debug_token"] = {
+            "ok": False,
+            "available": False,
+            "reason": "FB_APP_ID and FB_APP_SECRET are not configured; Meta debug_token requires an app access token.",
+            "required_environment_variables": ["FB_APP_ID", "FB_APP_SECRET"],
+        }
+
+    for field in ("instagram_business_account", "connected_instagram_account"):
+        response = _facebook_diagnostic_get(
+            page_id,
+            {"fields": f"{field}{{id,username,name,profile_picture_url}}"},
+            page_token,
+        )
+        if response.get("ok"):
+            data = response.get("data", {})
+            account = data.get(field) if isinstance(data, dict) else None
+            result["page_fields"][field] = {
+                "ok": True,
+                "present": isinstance(account, dict) and bool(account.get("id")),
+                "account": account if isinstance(account, dict) else None,
+            }
+        else:
+            result["page_fields"][field] = response
+
+    result["notes"].append(
+        "A missing field with a successful response indicates no account exposed in that connection field; "
+        "an error code/subcode indicates a permissions, token, or API-access issue."
+    )
+    return result
+
+
 @mcp.tool
 def instagram_post(image_url: str, caption: str) -> dict[str, Any]:
     """Publish an Instagram photo post to the professional account linked to the configured Facebook Page. Requires a publicly accessible HTTPS image URL and a caption."""
