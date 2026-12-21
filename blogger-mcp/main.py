@@ -899,7 +899,7 @@ def _facebook_request(method: str, endpoint: str, data: dict[str, Any] | None = 
     headers = {"Authorization": f"Bearer {token}"}
     try:
         response = requests.request(
-            method, url, headers=headers, data=data or {}, timeout=30
+            method, url, headers=headers, params=(data or {}) if method == "GET" else None, data=(data or {}) if method != "GET" else None, timeout=30
         )
         payload = response.json()
     except requests.RequestException as exc:
