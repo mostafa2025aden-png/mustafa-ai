@@ -332,7 +332,7 @@ def get_stats(blog_id: str | None = None, date_range: list[str] | None = None) -
         raise ValueError("The selected Blogger blog has no URL; cannot match its Search Console property.")
 
     requested = date_range or ["30days"]
-    if len(requested) == 2 and all(re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", item) for item in requested):
+    if len(requested) == 2 and all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", item) for item in requested):
         start_date, end_date = requested
         range_label = "custom"
     else:
