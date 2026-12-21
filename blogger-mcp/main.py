@@ -962,6 +962,69 @@ def facebook_post(message: str, link: str | None = None, image_url: str | None =
 
 
 
+
+
+# Instagram Graph API integration. The linked Instagram professional account is
+# discovered from the configured Facebook Page; IG_USER_ID is never manual.
+def _instagram_account() -> dict[str, Any]:
+    page_id, _ = _facebook_config()
+    result = _facebook_request(
+        "GET", page_id,
+        {"fields": "instagram_business_account{id,username,name,profile_picture_url}"},
+    )
+    account = result.get("instagram_business_account")
+    if not isinstance(account, dict) or not account.get("id"):
+        raise RuntimeError(
+            "No Instagram professional account is linked to the configured Facebook Page. "
+            "Link an Instagram Business or Creator account to that Page in Meta settings."
+        )
+    return account
+
+
+@mcp.tool
+def instagram_info() -> dict[str, Any]:
+    """Return information about the Instagram professional account linked to the configured Facebook Page. IG_USER_ID is discovered automatically; no Instagram token is returned."""
+    account = _instagram_account()
+    return {
+        "id": account.get("id"),
+        "username": account.get("username"),
+        "name": account.get("name"),
+        "profile_picture_url": account.get("profile_picture_url"),
+    }
+
+
+@mcp.tool
+def instagram_post(image_url: str, caption: str) -> dict[str, Any]:
+    """Publish an Instagram photo post to the professional account linked to the configured Facebook Page. Requires a publicly accessible HTTPS image URL and a caption."""
+    if not isinstance(caption, str) or not caption.strip():
+        raise ValueError("caption is required.")
+    parsed_image = urlsplit(image_url.strip())
+    if parsed_image.scheme != "https" or not parsed_image.netloc or parsed_image.username or parsed_image.password:
+        raise ValueError("image_url must be a public HTTPS URL.")
+    account = _instagram_account()
+    account_id = str(account["id"])
+    container = _facebook_request("POST", f"{account_id}/media", {
+        "image_url": image_url.strip(),
+        "caption": caption.strip(),
+    })
+    creation_id = container.get("id")
+    if not creation_id:
+        raise RuntimeError("Instagram media container creation returned no identifier.")
+    published = _facebook_request("POST", f"{account_id}/media_publish", {
+        "creation_id": creation_id,
+    })
+    media_id = published.get("id")
+    if not media_id:
+        raise RuntimeError("Instagram publish response returned no media identifier.")
+    return {
+        "published": True,
+        "media_id": media_id,
+        "username": account.get("username"),
+        "permalink": None,
+        "note": "Instagram Graph API publish completed; permalink is not requested in this operation.",
+    }
+
+
 class BearerAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: StarletteRequest, call_next):
         if request.url.path == "/mcp" or request.url.path.startswith("/mcp/"):
