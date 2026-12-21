@@ -49,8 +49,10 @@ def _credentials() -> Credentials:
         token_uri=GOOGLE_TOKEN_URI,
         client_id=os.environ["GOOGLE_CLIENT_ID"],
         client_secret=os.environ["GOOGLE_CLIENT_SECRET"],
-        scopes=SCOPES,
     )
+    # Do not send a scope parameter on refresh: Google refresh tokens retain
+    # the scopes granted during consent, and a changed scope set can trigger
+    # invalid_scope. SCOPES is requested only in the interactive OAuth flow.
     creds.refresh(Request())
     return creds
 
