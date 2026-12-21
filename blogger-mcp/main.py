@@ -28,7 +28,7 @@ GOOGLE_AUTH_URI = "https://accounts.google.com/o/oauth2/auth"
 GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
 REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "").strip()
 MCP_SECRET = os.getenv("MCP_SECRET", "")
-BLOG_ID = os.getenv("BLOG_ID", "")
+BLOG_ID = os.getenv("BLOG_ID", "").strip() or "6167228694512958572"
 
 mcp = FastMCP("Mustafa Blogger MCP", stateless_http=True, json_response=True)
 
