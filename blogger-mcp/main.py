@@ -6,7 +6,6 @@ import json
 import os
 import re
 import secrets
-import smtplib
 import time
 from datetime import date, timedelta
 from email.message import EmailMessage
@@ -30,6 +29,7 @@ from starlette.routing import Mount, Route
 SCOPES = [
     "https://www.googleapis.com/auth/blogger",
     "https://www.googleapis.com/auth/webmasters",
+    "https://www.googleapis.com/auth/gmail.send",
 ]
 GOOGLE_AUTH_URI = "https://accounts.google.com/o/oauth2/auth"
 GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
@@ -1129,79 +1129,58 @@ def instagram_post(image_url: str, caption: str) -> dict[str, Any]:
     }
 
 
-def _smtp_settings() -> tuple[str, int, str, str, str]:
-    _require_env("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS")
-    host = os.environ["SMTP_HOST"].strip()
-    try:
-        port = int(os.environ["SMTP_PORT"].strip())
-    except ValueError as exc:
-        raise ValueError("SMTP_PORT must be a valid port number.") from exc
-    if not host or not 1 <= port <= 65535:
-        raise ValueError("SMTP_HOST and a valid SMTP_PORT are required.")
-    username = os.environ["SMTP_USER"].strip()
-    password = os.environ["SMTP_PASS"]
-    if not username or not password:
-        raise ValueError("SMTP_USER and SMTP_PASS must not be empty.")
-    return host, port, username, password, ("ssl" if port == 465 else "starttls")
+GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 
 
-def _smtp_connect():
-    host, port, username, password, mode = _smtp_settings()
-    if mode == "ssl":
-        server = smtplib.SMTP_SSL(host, port, timeout=20)
-    else:
-        server = smtplib.SMTP(host, port, timeout=20)
-        server.ehlo()
-        server.starttls()
-        server.ehlo()
-    server.login(username, password)
-    return server, host, port, mode
-
-
-def _valid_email(value: str) -> str:
-    if not isinstance(value, str) or not value.strip() or any(ch in value for ch in "\\r\\n"):
-        raise ValueError("Each email address must be a valid single address.")
-    display, address = parseaddr(value.strip())
-    if not address or "@" not in address or address.startswith("@") or address.endswith("@"):
-        raise ValueError("Each email address must be a valid email address.")
-    return address
+def _gmail_credentials() -> Credentials:
+    creds = _credentials()
+    if not creds.token:
+        raise RuntimeError("Google OAuth did not return an access token.")
+    # Google refresh tokens retain their originally granted scopes. Check the
+    # live access token's scope before attempting a send, without exposing it.
+    import requests
+    response = requests.get(
+        "https://oauth2.googleapis.com/tokeninfo",
+        params={"access_token": creds.token},
+        timeout=20,
+    )
+    if not response.ok:
+        raise RuntimeError("Google token validation failed; reauthorize the Google account.")
+    granted = set(response.json().get("scope", "").split())
+    if GMAIL_SEND_SCOPE not in granted:
+        raise PermissionError(
+            "Gmail send permission is not granted. Open /auth/google and approve the updated Google permissions."
+        )
+    return creds
 
 
 @mcp.tool
-def smtp_diagnostics() -> dict[str, Any]:
-    """Test SMTP configuration, TLS negotiation, and authentication without sending an email. Never returns credentials."""
-    server = None
+def gmail_api_diagnostics() -> dict[str, Any]:
+    """Check Google OAuth refresh and Gmail API send-scope availability over HTTPS. Does not send email or reveal tokens."""
     try:
-        server, host, port, mode = _smtp_connect()
-        code, _ = server.noop()
-        if code != 250:
-            raise RuntimeError(f"SMTP NOOP returned status {code}.")
+        creds = _gmail_credentials()
         return {
             "ok": True,
-            "authenticated": True,
-            "host": host,
-            "port": port,
-            "tls_mode": mode,
-            "test": "connection, TLS, login, and NOOP succeeded; no email was sent",
+            "provider": "Gmail API",
+            "transport": "HTTPS",
+            "send_scope_granted": True,
+            "test": "Google OAuth token refreshed and Gmail send scope verified; no email was sent.",
         }
     except Exception as exc:
         return {
             "ok": False,
+            "provider": "Gmail API",
+            "transport": "HTTPS",
             "error_type": type(exc).__name__,
-            "message": "SMTP connection or authentication failed. Check SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and provider app-password/security settings.",
+            "message": str(exc)[:300],
+            "email_sent": False,
         }
-    finally:
-        if server is not None:
-            try:
-                server.quit()
-            except Exception:
-                pass
 
 
 @mcp.tool
 def send_email(to: list[str], subject: str, body: str, html_body: str | None = None,
                reply_to: str | None = None) -> dict[str, Any]:
-    """Send an email through the configured SMTP server. Uses SMTP_SSL on port 465 and STARTTLS on other ports. Credentials are read only from environment variables."""
+    """Send an email through the official Gmail API over HTTPS. Requires Gmail send permission granted through Google OAuth; no SMTP ports or credentials are used."""
     if not to or not isinstance(to, list):
         raise ValueError("At least one recipient address is required.")
     recipients = [_valid_email(item) for item in to]
@@ -1210,7 +1189,6 @@ def send_email(to: list[str], subject: str, body: str, html_body: str | None = N
     if not isinstance(body, str) or not body.strip():
         raise ValueError("A non-empty plain-text body is required.")
     msg = EmailMessage()
-    msg["From"] = _valid_email(os.getenv("SMTP_USER", ""))
     msg["To"] = ", ".join(recipients)
     msg["Subject"] = subject.strip()
     if reply_to:
@@ -1218,26 +1196,21 @@ def send_email(to: list[str], subject: str, body: str, html_body: str | None = N
     msg.set_content(body)
     if html_body:
         msg.add_alternative(html_body, subtype="html")
-    server = None
-    try:
-        server, host, port, mode = _smtp_connect()
-        refused = server.send_message(msg)
-        if refused:
-            raise RuntimeError("SMTP server refused one or more recipients.")
-        return {
-            "sent": True,
-            "recipient_count": len(recipients),
-            "smtp_host": host,
-            "smtp_port": port,
-            "tls_mode": mode,
-            "message": "Email accepted by the SMTP server.",
-        }
-    finally:
-        if server is not None:
-            try:
-                server.quit()
-            except Exception:
-                pass
+    creds = _gmail_credentials()
+    service = build("gmail", "v1", credentials=creds, cache_discovery=False)
+    raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
+    result = service.users().messages().send(
+        userId="me", body={"raw": raw}
+    ).execute()
+    return {
+        "sent": True,
+        "provider": "Gmail API",
+        "transport": "HTTPS",
+        "recipient_count": len(recipients),
+        "message_id": result.get("id"),
+        "thread_id": result.get("threadId"),
+        "message": "Gmail API accepted the message.",
+    }
 
 
 class BearerAuthMiddleware(BaseHTTPMiddleware):
