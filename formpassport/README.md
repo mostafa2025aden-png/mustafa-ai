@@ -1,4 +1,4 @@
-# FormPassport
+# FormPassport 0.2.2
 
 FormPassport is an early prototype for testing whether public web forms tolerate common international identity and contact formats.
 
@@ -17,7 +17,7 @@ This is still an MVP. It checks browser-side HTML validity after filling fields.
 
 Only test websites you own or are explicitly authorized to assess.
 
-## Deploy on Render
+## Downloadable package\n\nA GitHub Actions workflow creates a ZIP of this application after the unit tests pass. Open the repository Actions tab, choose **FormPassport downloadable package**, open the latest successful run, and download the `FormPassport-0.2.2` artifact. This ZIP is the application source package, not an Android APK.\n\n## Deploy on Render
 Repository: https://github.com/mostafa2025aden-png/mustafa-ai  
 Root directory: `formpassport`  
 Branch: `main`  
