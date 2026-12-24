@@ -33,7 +33,7 @@ SCOPES = [
 ]
 GOOGLE_AUTH_URI = "https://accounts.google.com/o/oauth2/auth"
 GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
-REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "").strip()
+REDIRECT_URI = "https://mustafa-blogger-mcp.onrender.com/auth/google/callback"
 MCP_SECRET = os.getenv("MCP_SECRET", "")
 
 mcp = FastMCP("Mustafa Blogger MCP", stateless_http=True, json_response=True)
@@ -1232,14 +1232,14 @@ class BearerAuthMiddleware(BaseHTTPMiddleware):
 
 
 def _oauth_flow(state: str | None = None) -> Flow:
-    _require_env("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI")
+    _require_env("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET")
     client_config = {
         "web": {
             "client_id": os.environ["GOOGLE_CLIENT_ID"],
             "client_secret": os.environ["GOOGLE_CLIENT_SECRET"],
             "auth_uri": GOOGLE_AUTH_URI,
             "token_uri": GOOGLE_TOKEN_URI,
-            "redirect_uris": [os.environ["GOOGLE_REDIRECT_URI"]],
+            "redirect_uris": [REDIRECT_URI],
         }
     }
     # This is a confidential Google OAuth Web client. Do not request PKCE:
@@ -1249,7 +1249,7 @@ def _oauth_flow(state: str | None = None) -> Flow:
         client_config,
         scopes=SCOPES,
         state=state,
-        redirect_uri=os.environ["GOOGLE_REDIRECT_URI"],
+        redirect_uri=REDIRECT_URI,
         autogenerate_code_verifier=False,
     )
 
@@ -1271,13 +1271,12 @@ def _verify_state(value: str) -> bool:
 
 
 async def auth_google(request: StarletteRequest):
-    _require_env("MCP_SECRET", "GOOGLE_REDIRECT_URI")
+    _require_env("MCP_SECRET")
     state = _sign_state(f"{int(time.time())}:{secrets.token_urlsafe(24)}")
     flow = _oauth_flow()
     url, _ = flow.authorization_url(
         access_type="offline",
         prompt="consent",
-        include_granted_scopes="false",
         state=state,
     )
     return RedirectResponse(url)
@@ -1292,8 +1291,8 @@ async def auth_google_callback(request: StarletteRequest):
     flow = _oauth_flow(state=state)
     try:
         try:
-            # Keep the token request scope identical to the single Blogger scope
-            # used in the authorization request.
+            # Reuse the exact registered callback URI and requested scope set
+            # from the authorization request.
             flow.fetch_token(authorization_response=str(request.url))
         except Exception as exc:
             # Some google-auth/oauthlib versions can raise Warning after the
