@@ -1,6 +1,7 @@
 ; Desert Drive - Android prototype
 config_version=5
 [application]
+config/icon="res://icon.svg"
 config/name="Desert Drive"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
