@@ -1,7 +1,7 @@
 extends Node3D
 # Original mobile driving prototype. Not a BeamNG soft-body simulation.
 const WORLD_SIZE := 240.0
-const GRID := 48
+const GRID := 32
 const ACCEL := 20.0
 const BRAKE := 30.0
 var car: RigidBody3D
@@ -21,10 +21,15 @@ var wheel_meshes: Array[MeshInstance3D] = []
 var touch_states := {"gas": false, "brake": false, "left": false, "right": false}
 
 func _ready() -> void:
+	# Split startup work across frames so mobile browsers can render between stages.
 	_build_environment()
+	await get_tree().process_frame
 	_build_terrain()
+	await get_tree().process_frame
 	_build_props()
+	await get_tree().process_frame
 	_build_vehicle()
+	await get_tree().process_frame
 	_build_camera()
 	_build_ui()
 
@@ -49,7 +54,7 @@ func _build_environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -32, 0)
 	sun.light_energy = 1.35
-	sun.shadow_enabled = true
+	sun.shadow_enabled = false
 	add_child(sun)
 
 func _height(x: float, z: float) -> float:
@@ -119,7 +124,7 @@ func _add_box(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> Mesh
 func _build_props() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7331
-	for i in range(65):
+	for i in range(36):
 		var x := rng.randf_range(-105, 105)
 		var z := rng.randf_range(-105, 105)
 		if abs(x) < 12 and abs(z) < 24:
