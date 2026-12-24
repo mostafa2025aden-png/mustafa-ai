@@ -19,6 +19,7 @@ from google.auth.transport.requests import AuthorizedSession, Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
+from seo_tools import inspect_theme_xml as _inspect_theme_xml, suggest_description as _suggest_description
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -527,6 +528,38 @@ def seo_audit(post_id: str | None = None, blog_id: str | None = None,
                        "image_count": len(images), "images_missing_alt": missing_alt,
                        "link_count": links, "search_description": description, "issues": issues})
     return {"items": audits, "posts_audited": len(audits), "note": "Heuristic checks only; not a Google ranking or indexing verdict."}
+
+
+@mcp.tool
+def suggest_search_descriptions(post_id: str | None = None, blog_id: str | None = None,
+                                 max_posts: int = 100, max_length: int = 155) -> dict[str, Any]:
+    """Generate read-only search-description suggestions from Blogger post content. Does not save or modify posts."""
+    if not 1 <= max_posts <= 500:
+        raise ValueError("max_posts must be between 1 and 500.")
+    bid = _blog_id(blog_id)
+    posts = [_blogger().posts().get(blogId=bid, postId=post_id, fetchBody=True).execute()] if post_id else _all_posts(bid, max_posts)
+    items = []
+    for post in posts:
+        suggestion = _suggest_description(post.get("title", ""), post.get("content", ""), max_length)
+        items.append({
+            "post_id": post.get("id"),
+            "title": post.get("title"),
+            "url": post.get("url"),
+            "suggested_search_description": suggestion,
+            "character_count": len(suggestion),
+        })
+    return {
+        "items": items,
+        "posts_processed": len(items),
+        "saved": False,
+        "note": "Suggestions only. Blogger API v3 does not expose a supported Search Description write field; nothing was changed in the blog.",
+    }
+
+
+@mcp.tool
+def inspect_blogger_theme_xml(theme_xml: str) -> dict[str, Any]:
+    """Read-only syntax and pattern checks for a Blogger theme XML string. Does not upload or apply a theme."""
+    return _inspect_theme_xml(theme_xml)
 
 
 @mcp.tool
