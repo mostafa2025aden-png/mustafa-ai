@@ -1,7 +1,7 @@
 extends Node3D
 # Original mobile driving prototype. Not a BeamNG soft-body simulation.
 const WORLD_SIZE := 240.0
-const GRID := 32
+const GRID := 24
 const ACCEL := 20.0
 const BRAKE := 30.0
 var car: RigidBody3D
@@ -26,7 +26,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	_build_terrain()
 	await get_tree().process_frame
-	_build_props()
+	await _build_props()
 	await get_tree().process_frame
 	_build_vehicle()
 	await get_tree().process_frame
@@ -36,15 +36,8 @@ func _ready() -> void:
 func _build_environment() -> void:
 	var world := WorldEnvironment.new()
 	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.22, 0.48, 0.78)
-	sky_mat.sky_horizon_color = Color(0.82, 0.76, 0.62)
-	sky_mat.ground_bottom_color = Color(0.28, 0.22, 0.15)
-	sky_mat.ground_horizon_color = Color(0.72, 0.61, 0.43)
-	sky.sky_material = sky_mat
-	env.sky = sky
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.48, 0.66, 0.82)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.78, 0.72, 0.62)
 	env.ambient_light_energy = 0.8
@@ -124,7 +117,7 @@ func _add_box(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> Mesh
 func _build_props() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7331
-	for i in range(36):
+	for i in range(18):
 		var x := rng.randf_range(-105, 105)
 		var z := rng.randf_range(-105, 105)
 		if abs(x) < 12 and abs(z) < 24:
@@ -157,6 +150,8 @@ func _build_props() -> void:
 			rock.position = Vector3(x, 0.4, z)
 			rock.material_override = _mat(Color(0.48, 0.37, 0.25))
 			add_child(rock)
+		if i % 6 == 5:
+			await get_tree().process_frame
 
 func _build_vehicle() -> void:
 	car = RigidBody3D.new()
