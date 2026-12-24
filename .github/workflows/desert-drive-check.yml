@@ -1,0 +1,19 @@
+name: Desert Drive project check
+on:
+  push:
+    paths:
+      - "desert-drive-godot/**"
+      - ".github/workflows/desert-drive-check.yml"
+  workflow_dispatch:
+jobs:
+  godot-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Godot
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          chmod +x Godot_v4.3-stable_linux.x86_64
+      - name: Parse project and scripts
+        run: ./Godot_v4.3-stable_linux.x86_64 --headless --editor --path desert-drive-godot --quit
