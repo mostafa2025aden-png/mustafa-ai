@@ -1,6 +1,8 @@
 import unittest
 
-from .server import PROFILES, resolve_public_host, value_for_field, variants
+from fastapi import HTTPException
+
+from .server import PROFILES, resolve_public_host, validate_target, value_for_field, variants
 
 
 class FormPassportUnitTests(unittest.TestCase):
@@ -28,6 +30,19 @@ class FormPassportUnitTests(unittest.TestCase):
         self.assertIn("اسم عربي", labels)
         self.assertIn("اسم طويل", labels)
         self.assertIn("أحرف خاصة", labels)
+
+    def test_address_multiline_variant_contains_real_newlines(self):
+        cases = variants("address", PROFILES["YE"]["address"], PROFILES["YE"])
+        multiline = dict(cases)["عنوان متعدد الأسطر"]
+        self.assertEqual(multiline.splitlines(), ["Building 12", "Street 4", "District 9"])
+
+    def test_rejects_unsupported_url_scheme(self):
+        with self.assertRaises(HTTPException):
+            validate_target("file:///etc/passwd")
+
+    def test_rejects_url_credentials(self):
+        with self.assertRaises(HTTPException):
+            validate_target("https://user:pass@example.com")
 
     def test_rejects_loopback_destination(self):
         with self.assertRaises(ValueError):
