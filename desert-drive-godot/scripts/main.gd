@@ -224,7 +224,7 @@ func _build_ui() -> void:
 	_make_hold_button(root, "فرامل", Vector2(890, 570), Vector2(125, 100), "brake")
 	_make_hold_button(root, "بنزين", Vector2(1030, 570), Vector2(145, 100), "gas")
 	for i in range(3):
-		var g := ["R", "N", "D"][i]
+		var g: String = ["R", "N", "D"][i]
 		var b := Button.new()
 		b.text = g
 		b.position = Vector2(1120, 150 + i * 58)
