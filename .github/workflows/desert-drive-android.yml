@@ -13,6 +13,7 @@ permissions:
 jobs:
   export:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -54,13 +55,21 @@ jobs:
           ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: |
+          set -euxo pipefail
           mkdir -p build
           godot --version
-          godot --headless --editor --path . --quit
-          godot --headless --editor --path . --install-android-build-template
+          echo "STEP 1: Import and validate project (90 second limit)"
+          timeout 90s godot --headless --editor --path . --quit --verbose
+          echo "STEP 1 COMPLETE"
+          echo "STEP 2: Install Android build template (120 second limit)"
+          timeout 120s godot --headless --editor --path . --install-android-build-template --verbose
+          echo "STEP 2 COMPLETE"
           test -d android/build
-          godot --headless --path . --export-debug "Android" build/DesertDrive-debug.apk
+          echo "STEP 3: Export Android APK (8 minute limit)"
+          timeout 8m godot --headless --path . --verbose --export-debug "Android" build/DesertDrive-debug.apk
+          echo "STEP 3 COMPLETE"
           test -s build/DesertDrive-debug.apk
+          ls -lh build/DesertDrive-debug.apk
 
       - uses: actions/upload-artifact@v4
         with:
