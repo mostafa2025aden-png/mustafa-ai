@@ -8,7 +8,7 @@ FormPassport is an early prototype for testing whether public web forms tolerate
 - Classifies common name, email, phone, address, city and postal-code fields.
 - Tests synthetic country profiles for the US, UK, Saudi Arabia and Yemen.
 - Tests name edge cases (single-word, Arabic, long and punctuation), address variations, phone formatting and missing postal codes.
-- Reports the detected field inventory, fields recognized for testing, and browser-side validation findings.
+- Reports the detected field inventory, fields recognized for testing, and browser-side validation findings.\n- Lets the user download the report locally as JSON.
 - Limits browser requests to GET, HEAD and OPTIONS, blocks service workers and caps the number of browser requests per scan.
 - Does not submit forms, click purchase buttons or save reports in a database.
 
