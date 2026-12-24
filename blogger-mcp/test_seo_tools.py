@@ -17,7 +17,7 @@ class SeoToolsTests(unittest.TestCase):
             suggest_description("title", "some content", 200)
 
     def test_theme_xml_detects_dynamic_description_and_zoom(self):
-        xml = """<html><head><meta name="description" expr:content="data:view.description"/><meta name="viewport" content="width=device-width, maximum-scale=1"/></head></html>"""
+        xml = """<html><head><meta name="description" content="data:view.description"/><meta name="viewport" content="width=device-width, maximum-scale=1"/></head></html>"""
         result = inspect_theme_xml(xml)
         self.assertTrue(result["valid_xml"])
         self.assertTrue(result["dynamic_description_detected"])
