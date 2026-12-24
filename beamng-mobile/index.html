@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#101820"><title>BeamNG Mobile — تجربة قيادة</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;color:#fff;font-family:system-ui,Arial;touch-action:none}canvas{display:block}#hud{position:fixed;inset:0;pointer-events:none}.top{position:absolute;top:env(safe-area-inset-top,10px);left:12px;right:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.panel{background:#101820cc;border:1px solid #ffffff22;border-radius:14px;padding:9px 12px;backdrop-filter:blur(8px);font-size:12px}.brand{font-weight:900;font-size:15px;color:#ffb52e}.stat{font-size:22px;font-weight:900;font-variant-numeric:tabular-nums}.muted{color:#b9c4cd}.bottom{position:absolute;bottom:calc(env(safe-area-inset-bottom,8px) + 10px);left:12px;right:12px;display:flex;justify-content:space-between;align-items:end}.cluster{display:flex;gap:10px;align-items:end}.control{pointer-events:auto;border:1px solid #ffffff55;background:#16232dcc;color:white;border-radius:18px;width:68px;height:68px;font-size:25px;font-weight:900;display:grid;place-items:center;user-select:none;-webkit-user-select:none;touch-action:none;box-shadow:0 5px 16px #0008}.control:active,.control.on{background:#e69a18;color:#101820;transform:scale(.96)}.pedal{height:82px;width:76px;font-size:13px}.pedal small{font-size:10px;display:block}.wide{pointer-events:auto;border:1px solid #ffffff44;background:#101820cc;color:#fff;border-radius:12px;padding:10px 13px;font-size:12px}.hint{position:absolute;top:76px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#101820aa;border-radius:20px;padding:7px 12px;font-size:11px;color:#dce5ea}#overlay{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(#07121dcc,#07121df2);z-index:5;padding:22px}#card{max-width:420px;width:100%;background:#182631;border:1px solid #ffffff22;border-radius:22px;padding:24px;text-align:center;box-shadow:0 20px 70px #0009}#card h1{margin:0 0 8px;font-size:26px}#card p{color:#c2ccd3;line-height:1.7;font-size:14px}#start{border:0;border-radius:14px;background:#ffb52e;color:#151b20;font-size:17px;font-weight:900;padding:14px 30px;width:100%;margin-top:12px}.bar{height:7px;background:#ffffff22;border-radius:10px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;width:0;background:#ffb52e}#damage{min-width:90px}#rotate{font-size:11px;color:#9eabb5;margin-top:12px}
+</style>
+</head>
+<body>
+<div id="overlay"><div id="card"><div class="brand">BEAMNG MOBILE · تجربة تجريبية</div><h1>ساحة التصادم والقيادة</h1><p>قد سيارتك بحرية، جرّب الانعطاف واصطدم بالحواجز. هذه نسخة متصفح أولية بفيزياء قيادة مبسطة، وليست محاكاة BeamNG الأصلية.</p><p>أفضل تجربة: أفقياً. استخدم أزرار اللمس أو لوحة المفاتيح.</p><button id="start">ابدأ القيادة</button><div id="rotate">اقلب الهاتف للوضع الأفقي 🚗</div></div></div>
+<div id="hud">
+ <div class="top">
+  <div class="panel"><div class="brand">BEAMNG <span style="color:white">MOBILE</span></div><div class="muted">ساحة اختبار · نسخة 0.1</div></div>
+  <div class="panel"><div class="muted">السرعة</div><div class="stat"><span id="speed">0</span><small style="font-size:11px"> كم/س</small></div></div>
+  <div class="panel" id="damage"><div class="muted">ضرر الهيكل</div><b id="damageText">0%</b><div class="bar"><i id="damageBar"></i></div></div>
+ </div>
+ <div class="hint">اجمع السرعة واختبر التصادمات — لا يوجد إرسال بيانات</div>
+ <div class="bottom">
+  <div class="cluster"><button class="control" data-key="left">◀</button><button class="control" data-key="right">▶</button></div>
+  <div class="cluster"><button class="control pedal" data-key="brake">فرامل<small>اضغط مطولاً</small></button><button class="control pedal" data-key="gas">دعس<small>اضغط مطولاً</small></button></div>
+ </div>
+ <button class="wide" id="reset" style="position:absolute;right:12px;top:86px">إعادة السيارة ↻</button>
+ <button class="wide" id="camera" style="position:absolute;left:12px;top:86px">تغيير الكاميرا ◉</button>
+</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9db8c4);scene.fog=new THREE.Fog(0x9db8c4,55,180);
+const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.1,300);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xe7f4ff,0x526044,2));
+const sun=new THREE.DirectionalLight(0xffffff,2.1);sun.position.set(-35,55,25);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);scene.add(sun);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(220,220),new THREE.MeshStandardMaterial({color:0x647b59,roughness:1}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const road=new THREE.Mesh(new THREE.PlaneGeometry(24,180),new THREE.MeshStandardMaterial({color:0x353c42,roughness:1}));road.rotation.x=-Math.PI/2;road.position.set(0,.015,0);scene.add(road);
+for(let z=-85;z<90;z+=12){const line=new THREE.Mesh(new THREE.BoxGeometry(.22,.025,5),new THREE.MeshStandardMaterial({color:0xf4d77a}));line.position.set(0,.04,z);scene.add(line)}
+const grid=new THREE.GridHelper(220,44,0x82917b,0x7b8a76);grid.position.y=.025;grid.material.transparent=true;grid.material.opacity=.22;scene.add(grid);
+function box(x,y,z,sx,sy,sz,color){const m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),new THREE.MeshStandardMaterial({color,roughness:.8}));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m}
+const obstacles=[];for(let i=0;i<18;i++){let x=(i%2?1:-1)*(8+Math.random()*17),z=-65+i*7;let o=box(x,.8,z,2.3,1.6,2.3,[0xd66b35,0x3c89a8,0xc3a23b,0x89939a][i%4]);obstacles.push({mesh:o,x,z,r:2.1})}
+for(let i=0;i<28;i++){let x=(Math.random()-.5)*100,z=(Math.random()-.5)*170;if(Math.abs(x)<16)continue;let trunk=box(x,1,z,.55,2,.55,0x594431);let crown=new THREE.Mesh(new THREE.ConeGeometry(2.2,5,7),new THREE.MeshStandardMaterial({color:0x315d3e}));crown.position.set(x,4,z);crown.castShadow=true;scene.add(crown)}
+// vehicle group
+const car=new THREE.Group();scene.add(car);
+const bodyMat=new THREE.MeshStandardMaterial({color:0xd83b32,metalness:.25,roughness:.38});
+const body=new THREE.Mesh(new THREE.BoxGeometry(2.05,.62,4.15),bodyMat);body.position.y=.92;body.castShadow=true;car.add(body);
+const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.65,.78,1.9),new THREE.MeshStandardMaterial({color:0x263b48,metalness:.2,roughness:.25}));cabin.position.set(0,1.58,-.25);cabin.castShadow=true;car.add(cabin);
+const hood=new THREE.Mesh(new THREE.BoxGeometry(1.92,.18,1.2),new THREE.MeshStandardMaterial({color:0xef6655}));hood.position.set(0,1.22,-1.4);car.add(hood);
+const wheels=[];for(const x of [-1.04,1.04])for(const z of [-1.35,1.35]){const w=new THREE.Mesh(new THREE.CylinderGeometry(.43,.43,.28,18),new THREE.MeshStandardMaterial({color:0x17191c,roughness:1}));w.rotation.z=Math.PI/2;w.position.set(x,.48,z);w.castShadow=true;car.add(w);wheels.push(w)}
+const bumper=box(0,.62,-2.15,1.9,.22,.22,0x9da5aa);car.add(bumper);bumper.position.set(0,.62,-2.12);
+for(const x of [-.68,.68]){const l=new THREE.Mesh(new THREE.BoxGeometry(.42,.2,.08),new THREE.MeshStandardMaterial({color:0xfff0c2,emissive:0x887744}));l.position.set(x,.98,-2.09);car.add(l)}
+const state={x:0,z:35,yaw:0,speed:0,damage:0,steer:0,cam:0,crash:0};
+const keys={gas:false,brake:false,left:false,right:false};
+function reset(){state.x=0;state.z=35;state.yaw=0;state.speed=0;state.damage=0;state.crash=0;car.rotation.set(0,0,0);updateHud()}
+document.querySelectorAll('[data-key]').forEach(b=>{const k=b.dataset.key;const on=e=>{e.preventDefault();keys[k]=true;b.classList.add('on')},off=e=>{e.preventDefault();keys[k]=false;b.classList.remove('on')};b.addEventListener('pointerdown',on);['pointerup','pointercancel','pointerleave'].forEach(t=>b.addEventListener(t,off))});
+addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='w')keys.gas=true;if(e.key==='ArrowDown'||e.key==='s')keys.brake=true;if(e.key==='ArrowLeft'||e.key==='a')keys.left=true;if(e.key==='ArrowRight'||e.key==='d')keys.right=true});
+addEventListener('keyup',e=>{if(e.key==='ArrowUp'||e.key==='w')keys.gas=false;if(e.key==='ArrowDown'||e.key==='s')keys.brake=false;if(e.key==='ArrowLeft'||e.key==='a')keys.left=false;if(e.key==='ArrowRight'||e.key==='d')keys.right=false});
+document.getElementById('reset').onclick=reset;document.getElementById('camera').onclick=()=>state.cam=(state.cam+1)%3;
+document.getElementById('start').onclick=()=>{document.getElementById('overlay').style.display='none';reset();};
+function updateHud(){document.getElementById('speed').textContent=Math.round(Math.abs(state.speed)*3.6);document.getElementById('damageText').textContent=Math.round(state.damage)+'%';document.getElementById('damageBar').style.width=state.damage+'%';bodyMat.color.setHSL(.01+state.damage/1000,.68,Math.max(.22,.52-state.damage/260))}
+let last=performance.now();
+function loop(now){requestAnimationFrame(loop);let dt=Math.min((now-last)/1000,.04);last=now;
+if(keys.gas)state.speed+=10*dt;if(keys.brake)state.speed-=16*dt;state.speed*=Math.pow(.985,dt*60);state.speed=THREE.MathUtils.clamp(state.speed,-9,31);
+let steer=(keys.left?1:0)-(keys.right?1:0);state.yaw+=steer*dt*(.55+Math.abs(state.speed)*.055)*Math.sign(state.speed||1);
+state.x+=Math.sin(state.yaw)*state.speed*dt;state.z-=Math.cos(state.yaw)*state.speed*dt;
+if(Math.abs(state.x)>48){state.x=Math.sign(state.x)*48;state.speed*=-.35;state.damage=Math.min(100,state.damage+3)}
+for(const o of obstacles){let dx=state.x-o.x,dz=state.z-o.z;if(Math.hypot(dx,dz)<2.7){if(Math.abs(state.speed)>3&&state.crash<now-500){state.damage=Math.min(100,state.damage+Math.min(24,Math.abs(state.speed)*.65));state.crash=now}let n=Math.atan2(dx,dz);state.x=o.x+Math.sin(n)*2.8;state.z=o.z+Math.cos(n)*2.8;state.speed*=-.38}}
+car.position.set(state.x,0,state.z);car.rotation.y=state.yaw;wheels.forEach(w=>w.rotation.x+=state.speed*dt*2.2);
+let target=new THREE.Vector3(state.x,state.cam===2?8:4.8,state.z+(state.cam===2?8:10));let look=new THREE.Vector3(state.x,1,state.z-5);
+if(state.cam===1){target.set(state.x+Math.sin(state.yaw)*1.5,2.2,state.z-Math.cos(state.yaw)*1.5);look.set(state.x-Math.sin(state.yaw)*10,1,state.z+Math.cos(state.yaw)*10)}
+target.applyAxisAngle(new THREE.Vector3(0,1,0),state.yaw, new THREE.Vector3(state.x,0,state.z));
+camera.position.lerp(target,.09);camera.lookAt(look);renderer.render(scene,camera);
+if(Math.floor(now/120)%2===0)updateHud();
+}
+requestAnimationFrame(loop);addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script></body></html>
