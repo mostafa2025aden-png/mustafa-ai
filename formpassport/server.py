@@ -1,6 +1,6 @@
-import asyncio, ipaddress, socket, re
+import asyncio, ipaddress, socket, re, time
 from urllib.parse import urlparse
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, HttpUrl
@@ -8,6 +8,9 @@ from playwright.async_api import async_playwright, TimeoutError as PlaywrightTim
 
 app = FastAPI(title="FormPassport", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET","POST"], allow_headers=["*"])
+RATE_LOGS = {}
+RATE_WINDOW = 600
+RATE_LIMIT = 5
 
 class ScanRequest(BaseModel):
     url: str
@@ -50,7 +53,14 @@ async def home():
 async def health(): return {"status":"ok","service":"FormPassport"}
 
 @app.post("/api/scan")
-async def scan(req: ScanRequest):
+async def scan(req: ScanRequest, request: Request):
+    client_ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    recent = [t for t in RATE_LOGS.get(client_ip, []) if now - t < RATE_WINDOW]
+    if len(recent) >= RATE_LIMIT:
+        raise HTTPException(429, "وصلت إلى حد الفحوصات المؤقت. انتظر عدة دقائق ثم حاول مجددًا.")
+    recent.append(now)
+    RATE_LOGS[client_ip] = recent
     if not req.authorized: raise HTTPException(400, "أكد أنك تملك الموقع أو لديك إذن صريح لاختباره.")
     host=public_target(req.url)
     countries=[c for c in req.countries if c in PROFILES][:4]
