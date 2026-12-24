@@ -8,6 +8,9 @@ var car: RigidBody3D
 var camera: Camera3D
 var speed_label: Label
 var gear_label: Label
+var damage_label: Label
+var vehicle_health := 100.0
+var impact_cooldown := 0.0
 var gear := "D"
 var throttle := 0.0
 var brake_input := 0.0
@@ -86,11 +89,14 @@ func _build_terrain() -> void:
 	terrain.material_override = mat
 	add_child(terrain)
 	var ground := StaticBody3D.new()
+	ground.name = "TerrainCollision"
 	var ground_shape := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(WORLD_SIZE, 2.0, WORLD_SIZE)
-	ground_shape.shape = box
-	ground_shape.position.y = -1.3
+	var terrain_shape := ConcavePolygonShape3D.new()
+	var faces := PackedVector3Array()
+	for index in indices:
+		faces.append(vertices[index])
+	terrain_shape.set_faces(faces)
+	ground_shape.shape = terrain_shape
 	ground.add_child(ground_shape)
 	add_child(ground)
 
@@ -155,6 +161,9 @@ func _build_vehicle() -> void:
 	car.angular_damp = 2.0
 	car.position = Vector3(0, 3.0, 0)
 	car.continuous_cd = true
+	car.contact_monitor = true
+	car.max_contacts_reported = 8
+	car.body_entered.connect(_on_car_body_entered)
 	add_child(car)
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
@@ -219,6 +228,11 @@ func _build_ui() -> void:
 	gear_label.add_theme_font_size_override("font_size", 24)
 	gear_label.add_theme_color_override("font_color", Color.GREEN)
 	root.add_child(gear_label)
+	damage_label = Label.new()
+	damage_label.position = Vector2(24, 112)
+	damage_label.add_theme_font_size_override("font_size", 22)
+	damage_label.add_theme_color_override("font_color", Color(0.55, 1.0, 0.62))
+	root.add_child(damage_label)
 	_make_hold_button(root, "◀", Vector2(28, 570), Vector2(100, 100), "left")
 	_make_hold_button(root, "▶", Vector2(138, 570), Vector2(100, 100), "right")
 	_make_hold_button(root, "فرامل", Vector2(890, 570), Vector2(125, 100), "brake")
@@ -243,6 +257,12 @@ func _build_ui() -> void:
 	cam_btn.size = Vector2(100, 48)
 	cam_btn.pressed.connect(_toggle_camera)
 	root.add_child(cam_btn)
+	var reset_btn := Button.new()
+	reset_btn.text = "إعادة السيارة"
+	reset_btn.position = Vector2(220, 64)
+	reset_btn.size = Vector2(150, 48)
+	reset_btn.pressed.connect(_reset_vehicle)
+	root.add_child(reset_btn)
 
 func _make_hold_button(root: Control, caption: String, pos: Vector2, size: Vector2, action: String) -> void:
 	var b := Button.new()
@@ -264,18 +284,35 @@ func _toggle_pause() -> void:
 func _toggle_camera() -> void:
 	camera_far = not camera_far
 
+func _reset_vehicle() -> void:
+	car.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 4, 0))
+	car.linear_velocity = Vector3.ZERO
+	car.angular_velocity = Vector3.ZERO
+	car.sleeping = false
+	vehicle_health = 100.0
+	impact_cooldown = 1.0
+
+func _on_car_body_entered(body: Node) -> void:
+	if body.name == "TerrainCollision" or impact_cooldown > 0.0:
+		return
+	var impact_speed := car.linear_velocity.length()
+	if impact_speed > 10.0:
+		vehicle_health = maxf(0.0, vehicle_health - (impact_speed - 8.0) * 1.8)
+		impact_cooldown = 0.8
+
 func _physics_process(delta: float) -> void:
 	if car == null:
 		return
+	impact_cooldown = maxf(0.0, impact_cooldown - delta)
 	throttle = 1.0 if touch_states["gas"] else 0.0
 	brake_input = 1.0 if touch_states["brake"] else 0.0
 	steer = float(touch_states["right"]) - float(touch_states["left"])
 	var forward := -car.global_transform.basis.z
 	var forward_speed := car.linear_velocity.dot(forward)
 	if gear == "D" and throttle > 0.0:
-		car.apply_central_force(forward * ACCEL * car.mass)
+		car.apply_central_force(forward * ACCEL * (vehicle_health / 100.0) * car.mass)
 	elif gear == "R" and throttle > 0.0:
-		car.apply_central_force(-forward * ACCEL * 0.55 * car.mass)
+		car.apply_central_force(-forward * ACCEL * 0.55 * (vehicle_health / 100.0) * car.mass)
 	if brake_input > 0.0 and car.linear_velocity.length() > 0.1:
 		car.apply_central_force(-car.linear_velocity.normalized() * BRAKE * car.mass)
 	if gear == "N":
@@ -288,6 +325,8 @@ func _physics_process(delta: float) -> void:
 		car.linear_velocity = Vector3.ZERO
 	speed_label.text = str(int(abs(forward_speed) * 3.6)) + " km/h"
 	gear_label.text = "GEAR  " + gear
+	damage_label.text = "سلامة السيارة: " + str(int(vehicle_health)) + "%"
+	damage_label.add_theme_color_override("font_color", Color(0.55, 1.0, 0.62) if vehicle_health > 60.0 else Color(1.0, 0.72, 0.25) if vehicle_health > 25.0 else Color(1.0, 0.3, 0.25))
 	var offset := Vector3(0, 5.0, 10.0) if not camera_far else Vector3(0, 9.0, 17.0)
 	var target := car.global_position + car.global_transform.basis * offset
 	camera.global_position = camera.global_position.lerp(target, min(delta * 4.0, 1.0))
