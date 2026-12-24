@@ -61,10 +61,11 @@ jobs:
           echo "STEP 1: Import and validate project (90 second limit)"
           timeout 90s godot --headless --editor --path . --quit --verbose
           echo "STEP 1 COMPLETE"
-          echo "STEP 2: Install Android build template (120 second limit)"
-          timeout 120s godot --headless --editor --path . --install-android-build-template --verbose
+          echo "STEP 2: Install Android build template from the downloaded official template archive"
+          mkdir -p android/build
+          unzip -q "$HOME/.local/share/godot/export_templates/4.3.stable/android_source.zip" -d android/build
+          test -f android/build/build.gradle
           echo "STEP 2 COMPLETE"
-          test -d android/build
           echo "STEP 3: Export Android APK (8 minute limit)"
           timeout 8m godot --headless --path . --verbose --export-debug "Android" build/DesertDrive-debug.apk
           echo "STEP 3 COMPLETE"
