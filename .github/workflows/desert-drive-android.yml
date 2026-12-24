@@ -57,6 +57,8 @@ jobs:
           mkdir -p build
           godot --version
           godot --headless --editor --path . --quit
+          godot --headless --editor --path . --install-android-build-template
+          test -d android/build
           godot --headless --path . --export-debug "Android" build/DesertDrive-debug.apk
           test -s build/DesertDrive-debug.apk
 
