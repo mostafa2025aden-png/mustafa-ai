@@ -1,6 +1,6 @@
 import unittest
 
-from server import PROFILES, resolve_public_host, value_for_field, variants
+from .server import PROFILES, resolve_public_host, value_for_field, variants
 
 
 class FormPassportUnitTests(unittest.TestCase):
