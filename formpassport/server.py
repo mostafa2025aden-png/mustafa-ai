@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeout
 
-app = FastAPI(title="FormPassport", version="0.2.1")
+app = FastAPI(title="FormPassport", version="0.2.2")
 
 RATE_LOGS = {}
 RATE_WINDOW = 600
@@ -115,7 +115,7 @@ def variants(kind, value, profile):
             ("قيمة الدولة", value),
             ("عنوان عربي", "شارع الملك فهد، مبنى ١٢، شقة ٤"),
             ("عنوان طويل", "Apartment 1204, Building 88, International Commerce Avenue, District 7"),
-            ("عنوان متعدد الأسطر", "Building 12\\nStreet 4\\nDistrict 9")
+            ("عنوان متعدد الأسطر", "Building 12\nStreet 4\nDistrict 9")
         ]
     if kind == "phone":
         return [("صيغة الدولة", value), ("صيغة دولية", value.replace(" ", ""))]
@@ -130,7 +130,7 @@ async def home():
 
 @app.get("/healthz")
 async def health():
-    return {"status": "ok", "service": "FormPassport", "version": "0.2.1"}
+    return {"status": "ok", "service": "FormPassport", "version": "0.2.2"}
 
 @app.post("/api/scan")
 async def scan(req: ScanRequest, request: Request):
