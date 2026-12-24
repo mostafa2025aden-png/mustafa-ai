@@ -280,7 +280,7 @@ func _physics_process(delta: float) -> void:
 		car.apply_central_force(-car.linear_velocity.normalized() * BRAKE * car.mass)
 	if gear == "N":
 		car.apply_central_force(-car.linear_velocity * car.mass * 0.5)
-	var steering_power := clamp(abs(forward_speed) / 8.0, 0.0, 1.0)
+	var steering_power: float = clampf(abs(forward_speed) / 8.0, 0.0, 1.0)
 	if abs(steer) > 0.01:
 		car.apply_torque(Vector3.UP * -steer * 2600.0 * steering_power)
 	if car.global_position.y < -8.0:
