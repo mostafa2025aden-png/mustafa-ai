@@ -59,8 +59,8 @@ def validate_target(url: str):
     if (parsed.scheme not in ("http", "https") or not parsed.hostname
             or parsed.username or parsed.password):
         raise HTTPException(400, "أدخل رابط HTTP أو HTTPS صالحًا دون بيانات دخول.")
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
     try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
         resolve_public_host(parsed.hostname, port)
     except Exception:
         raise HTTPException(400, "تعذر التحقق من عنوان الموقع أو أنه ليس عنوانًا عامًا آمنًا.")
