@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeout
 
-app = FastAPI(title="FormPassport", version="0.2.0")
+app = FastAPI(title="FormPassport", version="0.2.1")
 
 RATE_LOGS = {}
 RATE_WINDOW = 600
@@ -130,7 +130,7 @@ async def home():
 
 @app.get("/healthz")
 async def health():
-    return {"status": "ok", "service": "FormPassport", "version": "0.2.0"}
+    return {"status": "ok", "service": "FormPassport", "version": "0.2.1"}
 
 @app.post("/api/scan")
 async def scan(req: ScanRequest, request: Request):
@@ -202,6 +202,8 @@ async def scan(req: ScanRequest, request: Request):
                     status = "قابل للاختبار"
                 elif field["tag"] == "select":
                     status = "قائمة اختيار — لا تُختبر بقيم الهوية"
+                elif field["type"] == "search" or field.get("name", "").lower() == "q":
+                    status = "حقل بحث — لا يمثل بيانات هوية"
                 else:
                     status = "لم يُتعرف على نوع الحقل"
                 inventory.append({
@@ -271,6 +273,7 @@ async def scan(req: ScanRequest, request: Request):
         "forms": forms, "fields": len(fields),
         "recognizedFields": recognized_fields,
         "unrecognizedFields": sum(1 for field in inventory if field["status"] == "لم يُتعرف على نوع الحقل"),
+        "scanStatus": "no_supported_fields" if recognized_fields == 0 else "completed",
         "issues": total_issues, "results": results, "inventory": inventory,
         "requestCount": request_count,
         "notice": "فحص أولي لقيود المتصفح فقط باستخدام قيم اصطناعية. لم يتم إرسال أي نموذج أو تنفيذ شراء. قد لا تظهر قواعد التحقق الموجودة على الخادم أو داخل مكونات مخصصة."
