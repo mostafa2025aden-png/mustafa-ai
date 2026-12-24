@@ -10,6 +10,8 @@ A standalone Python MCP server for Blogger API v3. It uses FastMCP Streamable HT
 - `create_draft`
 - `publish_post`
 - `update_post`
+- `suggest_search_descriptions` (read-only suggestions; does not save to Blogger)
+- `inspect_blogger_theme_xml` (read-only XML syntax and common template-pattern checks)
 
 The server requests only the Blogger scope: `https://www.googleapis.com/auth/blogger`.
 
@@ -44,3 +46,7 @@ In Google Cloud Console, enable **Blogger API v3** and add the exact `GOOGLE_RED
 ## Security notes
 
 No credentials or token values are included in source. OAuth state is HMAC-signed with `MCP_SECRET` and expires after ten minutes. The refresh token is shown only on the successful callback response so the owner can save it in Render's encrypted environment settings.
+
+## SEO helper tools
+
+`suggest_search_descriptions` builds concise draft snippets from each post's existing title and opening content. It returns suggestions only; Blogger API v3 does not expose a supported Search Description write field, so the tool never changes a post. `inspect_blogger_theme_xml` checks XML well-formedness and flags common dynamic-description and viewport zoom patterns. It does not upload, save, or apply a theme, and its checks do not guarantee Blogger theme acceptance.
