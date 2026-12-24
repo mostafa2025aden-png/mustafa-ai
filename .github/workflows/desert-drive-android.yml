@@ -41,7 +41,12 @@ jobs:
           unzip -q /tmp/templates.tpz -d /tmp/godot-templates
           sudo install /tmp/godot/Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
           sudo chmod +x /usr/local/bin/godot
+          install -d "$HOME/.local/share/godot/export_templates/4.3.stable"
           cp -a /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          echo "Installed Godot Android templates:"
+          ls -lah "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          test -s "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
+          test -s "$HOME/.local/share/godot/export_templates/4.3.stable/android_source.zip"
 
       - name: Validate project and export debug APK
         working-directory: desert-drive-godot
