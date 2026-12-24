@@ -64,6 +64,10 @@ jobs:
           echo "STEP 2: Install Android build template from the downloaded official template archive"
           mkdir -p android/build
           unzip -q "$HOME/.local/share/godot/export_templates/4.3.stable/android_source.zip" -d android/build
+          # Match Godot's Project > Install Android Build Template metadata.
+          printf '4.3.stable\\n' > android/.build_version
+          touch android/build/.gdignore
+          test -f android/.build_version
           test -f android/build/build.gradle
           echo "STEP 2 COMPLETE"
           echo "STEP 3: Export Android APK (8 minute limit)"
