@@ -6,8 +6,11 @@ import json
 import os
 import re
 import secrets
+import smtplib
 import time
 from datetime import date, timedelta
+from email.message import EmailMessage
+from email.utils import parseaddr
 from typing import Any
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
@@ -1124,6 +1127,117 @@ def instagram_post(image_url: str, caption: str) -> dict[str, Any]:
         "permalink": None,
         "note": "Instagram Graph API publish completed; permalink is not requested in this operation.",
     }
+
+
+def _smtp_settings() -> tuple[str, int, str, str, str]:
+    _require_env("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS")
+    host = os.environ["SMTP_HOST"].strip()
+    try:
+        port = int(os.environ["SMTP_PORT"].strip())
+    except ValueError as exc:
+        raise ValueError("SMTP_PORT must be a valid port number.") from exc
+    if not host or not 1 <= port <= 65535:
+        raise ValueError("SMTP_HOST and a valid SMTP_PORT are required.")
+    username = os.environ["SMTP_USER"].strip()
+    password = os.environ["SMTP_PASS"]
+    if not username or not password:
+        raise ValueError("SMTP_USER and SMTP_PASS must not be empty.")
+    return host, port, username, password, ("ssl" if port == 465 else "starttls")
+
+
+def _smtp_connect():
+    host, port, username, password, mode = _smtp_settings()
+    if mode == "ssl":
+        server = smtplib.SMTP_SSL(host, port, timeout=20)
+    else:
+        server = smtplib.SMTP(host, port, timeout=20)
+        server.ehlo()
+        server.starttls()
+        server.ehlo()
+    server.login(username, password)
+    return server, host, port, mode
+
+
+def _valid_email(value: str) -> str:
+    if not isinstance(value, str) or not value.strip() or any(ch in value for ch in "\\r\\n"):
+        raise ValueError("Each email address must be a valid single address.")
+    display, address = parseaddr(value.strip())
+    if not address or "@" not in address or address.startswith("@") or address.endswith("@"):
+        raise ValueError("Each email address must be a valid email address.")
+    return address
+
+
+@mcp.tool
+def smtp_diagnostics() -> dict[str, Any]:
+    """Test SMTP configuration, TLS negotiation, and authentication without sending an email. Never returns credentials."""
+    server = None
+    try:
+        server, host, port, mode = _smtp_connect()
+        code, _ = server.noop()
+        if code != 250:
+            raise RuntimeError(f"SMTP NOOP returned status {code}.")
+        return {
+            "ok": True,
+            "authenticated": True,
+            "host": host,
+            "port": port,
+            "tls_mode": mode,
+            "test": "connection, TLS, login, and NOOP succeeded; no email was sent",
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "error_type": type(exc).__name__,
+            "message": "SMTP connection or authentication failed. Check SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and provider app-password/security settings.",
+        }
+    finally:
+        if server is not None:
+            try:
+                server.quit()
+            except Exception:
+                pass
+
+
+@mcp.tool
+def send_email(to: list[str], subject: str, body: str, html_body: str | None = None,
+               reply_to: str | None = None) -> dict[str, Any]:
+    """Send an email through the configured SMTP server. Uses SMTP_SSL on port 465 and STARTTLS on other ports. Credentials are read only from environment variables."""
+    if not to or not isinstance(to, list):
+        raise ValueError("At least one recipient address is required.")
+    recipients = [_valid_email(item) for item in to]
+    if not isinstance(subject, str) or not subject.strip() or any(ch in subject for ch in "\\r\\n"):
+        raise ValueError("A non-empty subject without line breaks is required.")
+    if not isinstance(body, str) or not body.strip():
+        raise ValueError("A non-empty plain-text body is required.")
+    msg = EmailMessage()
+    msg["From"] = _valid_email(os.getenv("SMTP_USER", ""))
+    msg["To"] = ", ".join(recipients)
+    msg["Subject"] = subject.strip()
+    if reply_to:
+        msg["Reply-To"] = _valid_email(reply_to)
+    msg.set_content(body)
+    if html_body:
+        msg.add_alternative(html_body, subtype="html")
+    server = None
+    try:
+        server, host, port, mode = _smtp_connect()
+        refused = server.send_message(msg)
+        if refused:
+            raise RuntimeError("SMTP server refused one or more recipients.")
+        return {
+            "sent": True,
+            "recipient_count": len(recipients),
+            "smtp_host": host,
+            "smtp_port": port,
+            "tls_mode": mode,
+            "message": "Email accepted by the SMTP server.",
+        }
+    finally:
+        if server is not None:
+            try:
+                server.quit()
+            except Exception:
+                pass
 
 
 class BearerAuthMiddleware(BaseHTTPMiddleware):
