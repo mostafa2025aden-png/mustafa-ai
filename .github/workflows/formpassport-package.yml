@@ -1,0 +1,46 @@
+name: FormPassport downloadable package
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "formpassport/**"
+      - ".github/workflows/formpassport-package.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r formpassport/requirements.txt
+      - name: Run unit tests
+        run: python -m unittest -v formpassport.test_server
+      - name: Create ZIP package
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          root = Path("formpassport")
+          output = Path("FormPassport-0.2.2-source.zip")
+          with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+              for path in root.rglob("*"):
+                  if path.is_file() and "__pycache__" not in path.parts:
+                      archive.write(path, Path("FormPassport") / path.relative_to(root))
+          print(f"Created {output} ({output.stat().st_size} bytes)")
+          PY
+      - name: Upload downloadable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: FormPassport-0.2.2
+          path: FormPassport-0.2.2-source.zip
+          if-no-files-found: error
+          retention-days: 30
