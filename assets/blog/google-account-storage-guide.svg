@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675" role="img" aria-labelledby="title desc">
+<title id="title">مساحة حساب Google ممتلئة</title><desc id="desc">رسم توضيحي لهاتف ومؤشر مساحة تخزين ممتلئة مع رموز Gmail وDrive والصور وسلة مهملات آمنة.</desc>
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#07152f"/><stop offset=".55" stop-color="#123b75"/><stop offset="1" stop-color="#07152f"/></linearGradient>
+ <linearGradient id="phone" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#263e67"/><stop offset="1" stop-color="#07101f"/></linearGradient>
+ <linearGradient id="red" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#ff5964"/><stop offset="1" stop-color="#d91437"/></linearGradient>
+ <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#4bb7ff"/><stop offset="1" stop-color="#1456d9"/></linearGradient>
+ <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="15"/></filter>
+</defs>
+<rect width="1200" height="675" rx="36" fill="url(#bg)"/>
+<circle cx="600" cy="330" r="270" fill="#168cff" opacity=".12" filter="url(#shadow)"/>
+<path d="M0 520 Q300 430 600 520 T1200 500 V675 H0Z" fill="#061126" opacity=".6"/>
+<g opacity=".2" stroke="#65b8ff" fill="none"><path d="M0 160 Q260 30 500 110"/><path d="M730 70 Q980 0 1200 145"/><path d="M20 590 Q300 520 480 600"/><path d="M770 590 Q1000 500 1200 570"/></g>
+<!-- phone -->
+<rect x="425" y="65" width="350" height="545" rx="52" fill="#020817" opacity=".65" filter="url(#shadow)"/>
+<rect x="440" y="48" width="320" height="560" rx="48" fill="url(#phone)" stroke="#9ac9ff" stroke-width="5"/>
+<rect x="462" y="85" width="276" height="485" rx="30" fill="#0b1830" stroke="#365d92" stroke-width="2"/>
+<rect x="566" y="65" width="70" height="8" rx="4" fill="#9ab7d9"/>
+<circle cx="600" cy="310" r="116" fill="none" stroke="#dce9fb" stroke-width="25" opacity=".18"/>
+<circle cx="600" cy="310" r="116" fill="none" stroke="url(#red)" stroke-width="25" stroke-linecap="round" stroke-dasharray="575 155" transform="rotate(-90 600 310)"/>
+<g fill="#eaf3ff"><rect x="552" y="258" width="96" height="22" rx="11"/><path d="M552 290h96v70q0 16-16 16h-64q-16 0-16-16z"/><path d="M552 290h96" stroke="#a9c6e9" stroke-width="5"/></g>
+<rect x="490" y="454" width="220" height="22" rx="11" fill="#203e67" stroke="#6b94c4" stroke-width="2"/>
+<rect x="490" y="454" width="174" height="22" rx="11" fill="url(#red)"/>
+<path d="M600 505l-45 55h90z" fill="#ffbf37" stroke="#fff0b4" stroke-width="5"/><path d="M600 522v17" stroke="#542f00" stroke-width="8" stroke-linecap="round"/><circle cx="600" cy="548" r="4" fill="#542f00"/>
+<!-- Gmail -->
+<g transform="translate(85 160)"><rect width="210" height="145" rx="24" fill="#f6fbff" stroke="#9cc9ff" stroke-width="4"/><path d="M18 25l87 68 87-68" fill="none" stroke="#ea4335" stroke-width="24" stroke-linejoin="round"/><path d="M18 25v100M192 25v100" stroke="#4285f4" stroke-width="22"/><path d="M18 125V25l87 68 87-68v100" fill="none" stroke="#34a853" stroke-width="6" opacity=".85"/></g>
+<!-- Drive folder -->
+<g transform="translate(80 405)"><path d="M12 42q0-20 20-20h78l26 25h145q20 0 20 20v112q0 20-20 20H32q-20 0-20-20z" fill="url(#blue)" stroke="#a8d9ff" stroke-width="4"/><path d="M20 80h260" stroke="#c9e8ff" stroke-width="6" opacity=".55"/><path d="M94 117h115" stroke="#eaf6ff" stroke-width="9" stroke-linecap="round" opacity=".7"/></g>
+<!-- photos -->
+<g transform="translate(895 135)"><rect x="18" y="28" width="190" height="142" rx="16" fill="#f3f7ff" transform="rotate(-10 113 99)"/><rect x="35" y="45" width="190" height="142" rx="16" fill="#fff" stroke="#7fc4ff" stroke-width="5" transform="rotate(7 130 116)"/><rect x="52" y="62" width="156" height="108" rx="8" fill="#74b5ec"/><path d="M52 143l45-38 29 24 32-40 50 51v28H52z" fill="#2d7c70"/><circle cx="165" cy="89" r="12" fill="#ffe08a"/></g>
+<!-- trash -->
+<g transform="translate(920 425)"><path d="M38 34h180l-14 150q-3 20-24 20H76q-21 0-24-20z" fill="#7f96b5" stroke="#d3e3f8" stroke-width="5"/><path d="M25 34h206M84 20h88" stroke="#dce9fa" stroke-width="14" stroke-linecap="round"/><path d="M91 75l30 32 30-32M121 107v45" fill="none" stroke="#eff8ff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/><circle cx="222" cy="185" r="42" fill="#1dbb70" stroke="#c6ffe1" stroke-width="5"/><path d="M201 185l14 14 29-32" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></g>
+<!-- arrows -->
+<g fill="none" stroke="#59d8a1" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"><path d="M325 235q55-65 112-20"/><path d="M412 183l27 32-40 8"/></g>
+<g fill="none" stroke="#ffc34d" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"><path d="M790 380q65 25 96-26"/><path d="M858 349l30 5-5 32"/></g>
+<text x="600" y="645" text-anchor="middle" fill="#eaf4ff" font-family="Arial,sans-serif" font-size="23" font-weight="700">مدونة مصطفى • دليل إدارة مساحة Google</text>
+</svg>
