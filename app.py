@@ -886,7 +886,7 @@ def chat():
             "status": "pending",
         })
     db.close()
-    rp, media = __import__("agent_adk").chat_with_fallback(full_msg, run_agent, u, mems, hist, b64, mime, source="web_chat")
+    rp, media = __import__("agent_adk").chat_with_fallback(full_msg, run_agent, u, mems, hist, b64, mime, source="web_chat", identity={"role": "OWNER"})
     audio_url = ""
     if "[VOICE_CALL]" in msg:
         clean_rp = re.sub(r'[*_#`~>\[\]()]+', '', rp).strip()
@@ -917,7 +917,7 @@ def _tg_process_and_reply(chat_id, text):
         db.commit()
         db.close()
 
-        rp, media = __import__("agent_adk").chat_with_fallback(text, run_agent, "مصطفى", mems, hist, None, "image/jpeg", source="telegram")
+        rp, media = __import__("agent_adk").chat_with_fallback(text, run_agent, "مصطفى", mems, hist, None, "image/jpeg", source="telegram", identity={"role": "OWNER"})
 
         db = get_db()
         mtype = "video" if "video" in media else ("image" if "image" in media else "")
@@ -1012,7 +1012,7 @@ def adk_agent_check():
     if not session.get("is_owner"):
         return jsonify({"error": "غير مصرح"}), 401
     from agent_adk import adk_agent_test
-    return jsonify(adk_agent_test())
+    return jsonify(adk_agent_test(identity={"role": "OWNER"}))
 
 
 @app.route("/mcp-tools-check")
@@ -1029,7 +1029,7 @@ def adk_chat_check():
         return jsonify({"error": "غير مصرح"}), 401
     from agent_adk import run_adk_chat
     q = request.args.get("q", "قل: الوكيل شغال")
-    return jsonify(run_adk_chat(q, source="owner_adk_check"))
+    return jsonify(run_adk_chat(q, source="owner_adk_check", identity={"role": "OWNER"}))
 
 
 if __name__ == "__main__":
