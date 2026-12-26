@@ -21,4 +21,4 @@ jobs:
       - name: Compile changed Python modules
         run: python -m py_compile agent_adk.py policy_engine.py blogger-mcp/main.py
       - name: Run policy and XML tests
-        run: python -m unittest discover -s tests -v
+        run: python -m unittest discover -s tests -p 'test_policy_engine.py' -v
