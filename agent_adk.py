@@ -555,7 +555,10 @@ def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مص
                     os.environ["GOOGLE_API_KEY"] = api_key
                     print(f"[GEMINI_USAGE] source=adk:{source} event=attempt model={model} key_tag={_gemini_key_tag(api_key)} key_index={key_index}")
                     try:
-                        text, media = _run_once(message, model, mems=mems, hist=hist, user=user, identity=identity)
+                        if identity is None:
+                            text, media = _run_once(message, model, mems=mems, hist=hist, user=user)
+                        else:
+                            text, media = _run_once(message, model, mems=mems, hist=hist, user=user, identity=identity)
                         print(f"[GEMINI_USAGE] source=adk:{source} event=result model={model} key_tag={_gemini_key_tag(api_key)} outcome={'success' if text else 'empty_reply'}")
                         if text:
                             return {"reply": text, "media": media}
