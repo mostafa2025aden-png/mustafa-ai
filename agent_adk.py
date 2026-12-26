@@ -422,7 +422,10 @@ def _run_once(message, model, mems="", hist="", user="مصطفى", identity=None
     async def run():
         runner = InMemoryRunner(agent=build_agent(model, mems=mems, hist=hist, identity=_get_identity()), app_name="mustafa_ai")
         actor = _get_identity()
-        adk_user_id = str(actor.get("principal_id") or actor.get("tenant_id") or "owner")
+        if str(actor.get("role") or "").upper() == OWNER:
+        adk_user_id = str(actor.get("principal_id") or "owner")
+    else:
+        adk_user_id = str(actor.get("principal_id") or actor.get("tenant_id") or "unprovisioned-client")
         session = await runner.session_service.create_session(
             app_name="mustafa_ai", user_id=adk_user_id
         )
@@ -590,7 +593,10 @@ def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mi
     adk_error = ""
     if not img_b64:
         try:
-            result = run_adk_chat(prompt, mems=mems, hist=hist, user=user, source=source, identity=identity)
+            if identity is None:
+                result = run_adk_chat(prompt, mems=mems, hist=hist, user=user, source=source)
+            else:
+                result = run_adk_chat(prompt, mems=mems, hist=hist, user=user, source=source, identity=identity)
             if result.get("reply"):
                 return result["reply"], result.get("media") or {}
             adk_error = str(result.get("error", "unknown"))
