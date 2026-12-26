@@ -34,6 +34,9 @@ def _get_media():
 
 
 def _get_user():
+    identity = getattr(_CTX, "identity", {"role": OWNER})
+    if str(identity.get("role") or "").upper() != OWNER:
+        return str(identity.get("principal_id") or identity.get("tenant_id") or "client")
     return getattr(_CTX, "user", "مصطفى")
 
 
