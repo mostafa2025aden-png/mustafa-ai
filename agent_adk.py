@@ -8,7 +8,7 @@ import os
 import functools
 import xml.etree.ElementTree as ET
 
-from policy_engine import authorize_tool, allowed_tools_for_role, OWNER
+from policy_engine import authorize_tool, allowed_tools_for_role, OWNER, CLIENT_BASIC
 
 from mcp_client import mcp_registry_search, mcp_list_tools, mcp_call_tool, mcp_discover_tools
 
@@ -34,7 +34,7 @@ def _get_media():
 
 
 def _get_user():
-    identity = getattr(_CTX, "identity", {"role": OWNER})
+    identity = getattr(_CTX, "identity", {"role": CLIENT_BASIC})
     if str(identity.get("role") or "").upper() != OWNER:
         return str(identity.get("principal_id") or identity.get("tenant_id") or "client")
     return getattr(_CTX, "user", "مصطفى")
@@ -306,17 +306,17 @@ def build_agent(model=None, mems="", hist="", identity=None):
 
 
 
-def adk_agent_test():
+def adk_agent_test(identity=None):
     try:
-        agent = build_agent()
+        agent = build_agent(identity=identity)
         return {"agent": agent.name, "tools": len(agent.tools)}
     except Exception as e:
         return {"error": str(e)}
 
 
-def adk_mcp_test():
+def adk_mcp_test(identity=None):
     try:
-        agent = build_agent()
+        agent = build_agent(identity=identity)
         return {
             "agent": agent.name,
             "master_tools": [t.__name__ for t in agent.tools],
@@ -417,7 +417,7 @@ def _run_once(message, model, mems="", hist="", user="مصطفى", identity=None
 
     _CTX.media = {}
     _CTX.user = user or "مصطفى"
-    _CTX.identity = identity if isinstance(identity, dict) else {"role": OWNER}
+    _CTX.identity = identity if isinstance(identity, dict) else {"role": CLIENT_BASIC}
 
     async def run():
         runner = InMemoryRunner(agent=build_agent(model, mems=mems, hist=hist, identity=_get_identity()), app_name="mustafa_ai")
@@ -623,7 +623,7 @@ def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mi
 
     # The legacy app.py agent has a separate tool dispatcher without this RBAC
     # middleware. Never fall back to it for a client tenant.
-    actor_role = str((identity or {}).get("role") or OWNER).upper()
+    actor_role = str((identity or {}).get("role") or CLIENT_BASIC).upper()
     if actor_role != OWNER:
         return (
             "تعذر تشغيل وكيل العميل الآمن. أوقفت المسار الاحتياطي القديم لأنه لا يطبق عزل المستأجرين.",
