@@ -1,4 +1,6 @@
+import os
 import unittest
+import xml.etree.ElementTree as ET
 
 from policy_engine import (
     OWNER, CLIENT_PRO, CLIENT_BASIC, READ, WRITE, PUBLISH, DESTRUCTIVE,
@@ -29,19 +31,16 @@ class PolicyEngineTests(unittest.TestCase):
         self.assertEqual(result["risk"], PUBLISH)
 
     def test_pro_client_can_publish_when_plan_flag_is_server_issued(self):
-        identity = {
-            "role": CLIENT_PRO, "tenant_id": "tenant-a",
-            "allowed_blog_ids": ["101"], "publish_enabled": True,
-        }
+        identity = {"role": CLIENT_PRO, "tenant_id": "tenant-a",
+                    "allowed_blog_ids": ["101"], "publish_enabled": True}
         self.assertTrue(authorize_tool("publish_post", {"blog_id": "101"}, identity)["allowed"])
 
-    def test_client_cannot_use_infrastructure_or_phone(self):
+    def test_client_cannot_use_infrastructure_phone_or_delete(self):
         identity = {"role": CLIENT_PRO, "tenant_id": "tenant-a", "allowed_blog_ids": ["101"]}
-        self.assertFalse(authorize_tool("manage_render", {}, identity)["allowed"])
-        self.assertFalse(authorize_tool("control_phone", {}, identity)["allowed"])
-        self.assertFalse(authorize_tool("edit_project_file", {}, identity)["allowed"])
+        for name in ("manage_render", "control_phone", "edit_project_file", "delete_post"):
+            self.assertFalse(authorize_tool(name, {"blog_id": "101"}, identity)["allowed"])
 
-    def test_legacy_blogger_wrapper_cannot_cross_tenant(self):
+    def test_legacy_shared_blog_wrapper_is_denied_to_clients(self):
         identity = {"role": CLIENT_PRO, "tenant_id": "tenant-a", "allowed_blog_ids": ["101"]}
         self.assertFalse(authorize_tool("manage_blogger", {"action": "list"}, identity)["allowed"])
 
@@ -55,14 +54,19 @@ class PolicyEngineTests(unittest.TestCase):
         self.assertEqual(required_scope_for_tool("create_draft", {"blog_id": "101"}), "blogger:write")
         self.assertEqual(required_scope_for_tool("publish_post", {"blog_id": "101"}), "blogger:publish")
         self.assertEqual(required_scope_for_tool("delete_post", {"blog_id": "101"}), "admin:system")
-        self.assertEqual(normalize_scopes("blogger", legacy_owner=True), {
-            "blogger:read", "blogger:write", "blogger:publish", "admin:system"
-        })
+        self.assertEqual(normalize_scopes("blogger", legacy_owner=True),
+                         {"blogger:read", "blogger:write", "blogger:publish", "admin:system"})
 
     def test_generic_api_mutations_require_admin_scope(self):
         self.assertEqual(classify_tool("api_request", {"method": "GET"}), READ)
         self.assertEqual(classify_tool("api_request", {"method": "POST"}), DESTRUCTIVE)
         self.assertEqual(required_scope_for_tool("api_request", {"method": "POST"}), "admin:system")
+
+    def test_instruction_file_is_well_formed(self):
+        path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "agent_instructions.xml")
+        root = ET.parse(path).getroot()
+        for section in ("identity", "owner_mode", "client_mode", "rules", "workflow", "security", "tool_policy"):
+            self.assertIsNotNone(root.find(section))
 
 
 if __name__ == "__main__":
