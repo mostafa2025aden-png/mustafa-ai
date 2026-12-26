@@ -35,7 +35,7 @@ CLIENT_TOOL_ALLOWLIST = {"search_web", "open_url", "generate_image", "save_memor
 TOOL_RISKS = {
     "search_web": READ, "open_url": READ, "inspect_seo": READ,
     "manage_blogger": READ, "manage_facebook": READ, "manage_google_workspace": READ,
-    "read_project_file": DESTRUCTIVE, "edit_project_file": DESTRUCTIVE,
+    "read_project_file": READ, "edit_project_file": DESTRUCTIVE,
     "manage_render": DESTRUCTIVE, "control_phone": DESTRUCTIVE,
     "run_python_code": DESTRUCTIVE, "mcp_call_tool": DESTRUCTIVE,
     "mcp_discover_tools": READ, "mcp_registry_search": READ, "mcp_list_tools": READ,
@@ -87,7 +87,7 @@ def classify_tool(tool_name: str, arguments: dict[str, Any] | None = None) -> st
         if action in {"gmail_list", "gmail_read", "drive_list", "drive_read"}: return READ
         return DESTRUCTIVE
     if name == "api_request":
-        return {"GET": READ, "POST": WRITE, "PUT": WRITE, "DELETE": DESTRUCTIVE}.get(str(args.get("method") or "").upper(), DESTRUCTIVE)
+        return READ if str(args.get("method") or "").upper() == "GET" else DESTRUCTIVE
     return TOOL_RISKS.get(name, DESTRUCTIVE)
 
 def required_scope_for_tool(tool_name: str, arguments: dict[str, Any] | None = None) -> str:
