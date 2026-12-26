@@ -34,6 +34,7 @@ BLOG_SCOPED_TOOLS = {
 CLIENT_TOOL_ALLOWLIST = {"search_web", "open_url", "generate_image", "save_memory_fact", *BLOG_SCOPED_TOOLS}
 TOOL_RISKS = {
     "search_web": READ, "open_url": READ, "inspect_seo": READ,
+    "manage_blogger": READ, "manage_facebook": READ, "manage_google_workspace": READ,
     "read_project_file": DESTRUCTIVE, "edit_project_file": DESTRUCTIVE,
     "manage_render": DESTRUCTIVE, "control_phone": DESTRUCTIVE,
     "run_python_code": DESTRUCTIVE, "mcp_call_tool": DESTRUCTIVE,
