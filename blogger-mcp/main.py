@@ -707,7 +707,7 @@ async def oauth_protected_resource(request: StarletteRequest):
     return JSONResponse({
         "resource": base + "/mcp",
         "authorization_servers": [base],
-        "scopes_supported": sorted(OAUTH_SCOPES),
+        "scopes_supported": sorted(OAUTH_SCOPES | {"blogger"}),
         "bearer_methods_supported": ["header"],
     }, headers={"Cache-Control": "public, max-age=300"})
 
