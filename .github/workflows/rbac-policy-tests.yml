@@ -3,10 +3,10 @@ name: RBAC policy checks
 on:
   pull_request:
     branches:
-      - feat/blogger-mcp
+      - main
   push:
     branches:
-      - feat/owner-client-rbac-policy-engine
+      - feat/adk-owner-client-rbac-policy-engine
 
 jobs:
   policy-tests:
