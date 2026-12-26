@@ -1,0 +1,24 @@
+name: RBAC policy checks
+
+on:
+  pull_request:
+    branches:
+      - feat/blogger-mcp
+  push:
+    branches:
+      - feat/owner-client-rbac-policy-engine
+
+jobs:
+  policy-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile changed Python modules
+        run: python -m py_compile agent_adk.py policy_engine.py blogger-mcp/main.py
+      - name: Run policy and XML tests
+        run: python -m unittest discover -s tests -v
