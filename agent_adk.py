@@ -423,9 +423,9 @@ def _run_once(message, model, mems="", hist="", user="مصطفى", identity=None
         runner = InMemoryRunner(agent=build_agent(model, mems=mems, hist=hist, identity=_get_identity()), app_name="mustafa_ai")
         actor = _get_identity()
         if str(actor.get("role") or "").upper() == OWNER:
-        adk_user_id = str(actor.get("principal_id") or "owner")
-    else:
-        adk_user_id = str(actor.get("principal_id") or actor.get("tenant_id") or "unprovisioned-client")
+            adk_user_id = str(actor.get("principal_id") or "owner")
+        else:
+            adk_user_id = str(actor.get("principal_id") or actor.get("tenant_id") or "unprovisioned-client")
         session = await runner.session_service.create_session(
             app_name="mustafa_ai", user_id=adk_user_id
         )
