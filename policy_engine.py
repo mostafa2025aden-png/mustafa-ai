@@ -31,7 +31,13 @@ BLOG_SCOPED_TOOLS = {
     "get_stats", "get_blog_settings", "list_labels", "duplicate_post",
     "export_posts", "find_internal_links", "seo_audit", "submit_sitemap",
 }
-CLIENT_TOOL_ALLOWLIST = {"search_web", "open_url", "generate_image", "save_memory_fact", *BLOG_SCOPED_TOOLS}
+CLIENT_FORBIDDEN_BLOG_TOOLS = {
+    "delete_post", "revert_to_draft", "delete_page", "delete_comment", "mark_spam",
+}
+CLIENT_TOOL_ALLOWLIST = {
+    "search_web", "open_url", "generate_image", "save_memory_fact",
+    *(BLOG_SCOPED_TOOLS - CLIENT_FORBIDDEN_BLOG_TOOLS),
+}
 TOOL_RISKS = {
     "search_web": READ, "open_url": READ, "inspect_seo": READ,
     "manage_blogger": READ, "manage_facebook": READ, "manage_google_workspace": READ,
