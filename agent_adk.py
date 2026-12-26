@@ -421,15 +421,17 @@ def _run_once(message, model, mems="", hist="", user="مصطفى", identity=None
 
     async def run():
         runner = InMemoryRunner(agent=build_agent(model, mems=mems, hist=hist, identity=_get_identity()), app_name="mustafa_ai")
+        actor = _get_identity()
+        adk_user_id = str(actor.get("principal_id") or actor.get("tenant_id") or "owner")
         session = await runner.session_service.create_session(
-            app_name="mustafa_ai", user_id="owner"
+            app_name="mustafa_ai", user_id=adk_user_id
         )
         content = types.Content(role="user", parts=[types.Part(text=message)])
         reply = ""
         tool_calls = []
         tool_results = []
         async for event in runner.run_async(
-            user_id="owner", session_id=session.id, new_message=content
+            user_id=adk_user_id, session_id=session.id, new_message=content
         ):
             try:
                 for call in event.get_function_calls():
@@ -581,11 +583,11 @@ def run_adk_chat(message: str, mems: str = "", hist: str = "", user: str = "مص
     return {"error": quota_errors[0] if quota_errors else last_error or "تعذر الاتصال بجميع مفاتيح Gemini المتاحة."}
 
 
-def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mime=None, source="unknown"):
+def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mime=None, source="unknown", identity=None):
     adk_error = ""
     if not img_b64:
         try:
-            result = run_adk_chat(prompt, mems=mems, hist=hist, user=user, source=source)
+            result = run_adk_chat(prompt, mems=mems, hist=hist, user=user, source=source, identity=identity)
             if result.get("reply"):
                 return result["reply"], result.get("media") or {}
             adk_error = str(result.get("error", "unknown"))
@@ -615,6 +617,15 @@ def chat_with_fallback(prompt, old_run_agent, user, mems, hist, img_b64=None, mi
                 "تفاصيل الاحتياطي: " + alternate_error[:180],
                 {},
             )
+
+    # The legacy app.py agent has a separate tool dispatcher without this RBAC
+    # middleware. Never fall back to it for a client tenant.
+    actor_role = str((identity or {}).get("role") or OWNER).upper()
+    if actor_role != OWNER:
+        return (
+            "تعذر تشغيل وكيل العميل الآمن. أوقفت المسار الاحتياطي القديم لأنه لا يطبق عزل المستأجرين.",
+            {},
+        )
 
     # Both Gemini agents share the same credentials; do not retry Gemini on quota errors.
     if _is_quota_error(adk_error):
