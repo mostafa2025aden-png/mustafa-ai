@@ -18,6 +18,9 @@ class PolicyEngineTests(unittest.TestCase):
         identity = {"role": CLIENT_BASIC, "tenant_id": "tenant-a", "allowed_blog_ids": ["101"]}
         self.assertTrue(authorize_tool("list_posts", {"blog_id": "101"}, identity)["allowed"])
         self.assertFalse(authorize_tool("list_posts", {"blog_id": "202"}, identity)["allowed"])
+        self.assertTrue(authorize_tool("list_posts", {}, identity)["allowed"])
+        multi_blog = {**identity, "allowed_blog_ids": ["101", "102"]}
+        self.assertFalse(authorize_tool("list_posts", {}, multi_blog)["allowed"])
 
     def test_client_write_is_tenant_scoped(self):
         identity = {"role": CLIENT_BASIC, "tenant_id": "tenant-a", "allowed_blog_ids": ["101"]}
