@@ -171,3 +171,15 @@ class PersistentDB:
 def get_db():
     _init_db_once()
     return PersistentDB(_connect_db())
+
+
+# SaaS tenant storage uses PostgreSQL when DATABASE_URL is configured.
+# The legacy chat/memory store above intentionally retains SQLite compatibility.
+def get_tenant_db():
+    from tenant_store import _connect
+    return _connect()
+
+
+def init_tenant_db():
+    from tenant_store import init_tenant_schema
+    return init_tenant_schema()
