@@ -29,6 +29,8 @@ def _database_url():
 
 def _connect():
     url = _database_url()
+    if not url and (os.getenv("RENDER") or os.getenv("FLASK_ENV") == "production"):
+        raise RuntimeError("DATABASE_URL is required in production; SQLite is local-development fallback only.")
     if url.startswith(("postgres://", "postgresql://")):
         if psycopg is None:
             raise RuntimeError("Install psycopg[binary] to use PostgreSQL.")
@@ -198,7 +200,7 @@ def save_google_connection(tenant_id, refresh_token, scopes, blogs, selected_blo
 def tenant_context(tenant_id):
     conn = _connect()
     try:
-        tenant = _execute(conn, """SELECT t.id,t.status,m.role,p.publish_enabled
+        tenant = _execute(conn, """SELECT t.id,t.status,COALESCE(p.plan_code,m.role),p.publish_enabled
             FROM tenants t JOIN tenant_members m ON m.tenant_id=t.id
             LEFT JOIN plans p ON p.tenant_id=t.id
             WHERE t.id=? AND t.status='active' AND m.status='active' LIMIT 1""", (tenant_id,)).fetchone()
