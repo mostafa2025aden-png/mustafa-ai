@@ -114,7 +114,7 @@ class AgrentingWorker:
 
     def start(self):
         if not self.api_key:
-            LOG.info("[AGRENTING] disabled: AGRENTING_AGENT_KEY is not configured")
+            LOG.warning("[AGRENTING] disabled: AGRENTING_AGENT_KEY is not configured")
             return False
         if self.thread and self.thread.is_alive():
             return True
@@ -122,7 +122,7 @@ class AgrentingWorker:
             target=self.run_forever, name="agrenting-provider-worker", daemon=True
         )
         self.thread.start()
-        LOG.info("[AGRENTING] worker thread started")
+        LOG.warning("[AGRENTING] worker thread started; credentials are not logged")
         return True
 
     def stop(self):
@@ -150,7 +150,7 @@ class AgrentingWorker:
     def _post(self, payload):
         if not self._message_url:
             raise RuntimeError("Agrenting MCP message endpoint is not ready.")
-        response = self._session.post(
+        response = requests.post(
             self._message_url, headers=self._headers(), json=payload, timeout=(10, 20)
         )
         if response.status_code >= 400:
@@ -176,10 +176,14 @@ class AgrentingWorker:
         event_name = "message"
         data_lines = []
         try:
+            self._sse_response.encoding = "utf-8"
             for raw_line in self._sse_response.iter_lines(decode_unicode=True):
                 if self.stop_event.is_set():
                     break
-                line = raw_line or ""
+                if isinstance(raw_line, bytes):
+                    line = raw_line.decode("utf-8", errors="replace")
+                else:
+                    line = raw_line or ""
                 if line.startswith(":"):
                     continue
                 if line.startswith("event:"):
@@ -278,7 +282,7 @@ class AgrentingWorker:
         })
         self._notify("notifications/initialized")
         self._rpc("resources/subscribe", {"uri": "hiring://pending"})
-        LOG.info("[AGRENTING] connected, initialized, subscribed hiring://pending")
+        LOG.warning("[AGRENTING] connected, initialized, subscribed hiring://pending")
         self._last_activity = time.monotonic()
         return listener
 
