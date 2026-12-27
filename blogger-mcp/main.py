@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 import re
+import sys
 import secrets
 import time
 from datetime import date, timedelta
@@ -13,6 +14,12 @@ from email.utils import parseaddr
 from typing import Any
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+from policy_engine import (authorize_tool, normalize_scopes, required_scope_for_tool,
+                           OWNER, CLIENT_PRO, CLIENT_BASIC, OAUTH_SCOPES, OWNER_SCOPES)
 
 from fastmcp import FastMCP
 from google.auth.transport.requests import AuthorizedSession, Request
@@ -655,8 +662,19 @@ def _jwt_decode(token: str, issuer: str, audience: str) -> dict[str, Any] | None
             return None
         if not isinstance(claims.get("iat"), int) or claims["iat"] > now + 30:
             return None
-        if claims.get("scope") != "blogger":
+        role = str(claims.get("role") or OWNER).upper()
+        if role not in {OWNER, CLIENT_PRO, CLIENT_BASIC}:
             return None
+        scopes = normalize_scopes(claims.get("scope"), legacy_owner=(role == OWNER))
+        if not scopes:
+            return None
+        if role != OWNER:
+            if not str(claims.get("tenant_id") or "").strip():
+                return None
+            if not isinstance(claims.get("allowed_blog_ids"), list) or not claims.get("allowed_blog_ids"):
+                return None
+        claims["role"] = role
+        claims["scopes"] = sorted(scopes)
         return claims
     except (ValueError, TypeError, KeyError, json.JSONDecodeError):
         return None
@@ -689,7 +707,7 @@ async def oauth_protected_resource(request: StarletteRequest):
     return JSONResponse({
         "resource": base + "/mcp",
         "authorization_servers": [base],
-        "scopes_supported": ["blogger"],
+        "scopes_supported": sorted(OAUTH_SCOPES | {"blogger"}),
         "bearer_methods_supported": ["header"],
     }, headers={"Cache-Control": "public, max-age=300"})
 
@@ -706,7 +724,7 @@ async def oauth_authorization_server(request: StarletteRequest):
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "token_endpoint_auth_methods_supported": ["none"],
         "code_challenge_methods_supported": ["S256"],
-        "scopes_supported": ["blogger"],
+        "scopes_supported": sorted(OAUTH_SCOPES | {"blogger"}),
         "authorization_response_iss_parameter_supported": True,
     }, headers={"Cache-Control": "public, max-age=300"})
 
@@ -761,9 +779,16 @@ async def oauth_authorize(request: StarletteRequest):
     resource = q.get("resource") or _oauth_resource(request)
     if resource != _oauth_resource(request):
         return _oauth_error("invalid_target", "The requested resource is not this MCP server.")
+    requested_scope = q.get("scope", "blogger").strip()
+    scopes = normalize_scopes(requested_scope, legacy_owner=True)
+    if not scopes:
+        return _oauth_error("invalid_scope", "Requested scope contains unsupported permissions.")
+    # Keep the legacy alias for existing owner clients; new clients can request
+    # granular scopes such as blogger:read blogger:write admin:system.
+    granted_scope = "blogger" if requested_scope == "blogger" else " ".join(sorted(scopes))
     tx = _signed_payload_encode({
         "client_id": client_id, "redirect_uri": redirect_uri, "challenge": challenge,
-        "state": state, "resource": resource, "scope": "blogger",
+        "state": state, "resource": resource, "scope": granted_scope,
         "exp": int(time.time()) + _OAUTH_LOGIN_TTL,
     }, "oauth-login")
     action = html.escape(_oauth_base(request) + "/oauth/authorize", quote=True)
@@ -819,25 +844,28 @@ async def oauth_token(request: StarletteRequest):
         refresh = _signed_payload_decode(form.get("refresh_token", ""), "oauth-refresh")
         client_id = form.get("client_id", "")
         resource = _oauth_resource(request)
+        refresh_scopes = normalize_scopes(refresh.get("scope"), legacy_owner=True) if refresh else set()
         if (
             not refresh
             or not client_id
             or client_id != refresh.get("client_id")
             or refresh.get("resource") != resource
-            or refresh.get("scope") != "blogger"
+            or not refresh_scopes
         ):
             return _oauth_error("invalid_grant", "The refresh token is invalid, expired, or was issued to another client.")
         requested_resource = form.get("resource")
         if requested_resource and requested_resource != resource:
             return _oauth_error("invalid_target", "The requested resource is not this MCP server.")
         requested_scope = form.get("scope")
-        if requested_scope and requested_scope != refresh["scope"]:
-            return _oauth_error("invalid_scope", "The requested scope exceeds the original authorization.")
+        if requested_scope:
+            requested_scopes = normalize_scopes(requested_scope, legacy_owner=True)
+            if not requested_scopes or not requested_scopes.issubset(refresh_scopes):
+                return _oauth_error("invalid_scope", "The requested scope exceeds the original authorization.")
         now = int(time.time())
         access_token = _jwt_encode({
             "iss": _oauth_base(request), "sub": client_id, "aud": resource,
             "iat": now, "exp": now + _OAUTH_ACCESS_TTL, "jti": secrets.token_urlsafe(16),
-            "client_id": client_id, "scope": refresh["scope"],
+            "client_id": client_id, "scope": refresh["scope"], "role": OWNER,
         })
         return JSONResponse({
             "access_token": access_token,
@@ -863,7 +891,7 @@ async def oauth_token(request: StarletteRequest):
     token = _jwt_encode({
         "iss": _oauth_base(request), "sub": record["client_id"], "aud": record["resource"],
         "iat": now, "exp": now + _OAUTH_ACCESS_TTL, "jti": secrets.token_urlsafe(16),
-        "client_id": record["client_id"], "scope": record["scope"],
+        "client_id": record["client_id"], "scope": record["scope"], "role": OWNER,
     })
     refresh_token = _signed_payload_encode({
         "client_id": record["client_id"],
@@ -1228,6 +1256,35 @@ class BearerAuthMiddleware(BaseHTTPMiddleware):
                     headers={"WWW-Authenticate": f'Bearer resource_metadata="{metadata}"'},
                 )
             request.scope["oauth_claims"] = claims
+            if request.method == "POST":
+                raw_body = await request.body()
+                try:
+                    payload = json.loads(raw_body or b"{}")
+                except (TypeError, ValueError):
+                    payload = {}
+                if isinstance(payload, dict) and payload.get("method") == "tools/call":
+                    params = payload.get("params") if isinstance(payload.get("params"), dict) else {}
+                    tool_name = str(params.get("name") or "")
+                    arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+                    decision = authorize_tool(tool_name, arguments, claims)
+                    required_scope = required_scope_for_tool(tool_name, arguments)
+                    granted_scopes = set(claims.get("scopes") or [])
+                    if not decision.get("allowed") or required_scope not in granted_scopes:
+                        return JSONResponse({
+                            "error": "forbidden",
+                            "tool": tool_name,
+                            "risk": decision.get("risk"),
+                            "reason": decision.get("reason", "OAuth scope does not permit this action."),
+                            "required_scope": required_scope,
+                        }, status_code=403)
+                sent = False
+                async def replay_body():
+                    nonlocal sent
+                    if not sent:
+                        sent = True
+                        return {"type": "http.request", "body": raw_body, "more_body": False}
+                    return {"type": "http.request", "body": b"", "more_body": False}
+                request._receive = replay_body
         return await call_next(request)
 
 
