@@ -50,6 +50,10 @@ class TenantIsolationTests(unittest.TestCase):
         self.assertEqual(tenant_store.get_tenant_refresh_token(b["tenant_id"]), "refresh-secret-b")
         self.assertNotEqual(tenant_store.get_tenant_refresh_token(a["tenant_id"]),
                             tenant_store.get_tenant_refresh_token(b["tenant_id"]))
+        # Reconfirming a selected blog must not erase the original Google scopes.
+        tenant_store.save_google_connection(a["tenant_id"], "refresh-secret-a", [],
+            [{"id": "blog-a2", "name": "Blog blog-a2", "url": "https://blog-a2.example/"}],
+            "blog-a2", "google-sub-blog-a2")
         conn = tenant_store._connect()
         try:
             row = tenant_store._execute(conn,
