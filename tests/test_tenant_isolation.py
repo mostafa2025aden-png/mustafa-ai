@@ -57,9 +57,10 @@ class TenantIsolationTests(unittest.TestCase):
         conn = tenant_store._connect()
         try:
             row = tenant_store._execute(conn,
-                "SELECT refresh_token_encrypted FROM oauth_credentials WHERE tenant_id=?",
+                "SELECT refresh_token_encrypted,scopes FROM oauth_credentials WHERE tenant_id=?",
                 (a["tenant_id"],)).fetchone()
             self.assertNotIn("refresh-secret-a", row[0])
+            self.assertIn("auth/blogger", row[1])
         finally:
             conn.close()
 
