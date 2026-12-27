@@ -246,6 +246,11 @@ class AgrentingWorker:
         })
 
     def _connect(self):
+        while True:
+            try:
+                self._notifications.get_nowait()
+            except queue.Empty:
+                break
         self._session = requests.Session()
         self._sse_response = self._session.get(
             SSE_URL,
@@ -291,9 +296,9 @@ class AgrentingWorker:
         dedupe = (hiring_id, str(dispatch_id), str(trace_attempt))
         if dedupe in self._seen:
             return
-        self._seen.add(dedupe)
         delivery_mode = str(task.get("delivery_mode") or "").lower()
         if delivery_mode == "push" or task.get("repo_access_token"):
+            self._seen.add(dedupe)
             LOG.warning("[AGRENTING] unsupported delivery mode for hiring %s", hiring_id[:12])
             return
         prompt = build_task_prompt(task)
@@ -331,6 +336,7 @@ class AgrentingWorker:
             if submission.get("isError"):
                 LOG.warning("[AGRENTING] result rejected for hiring %s", hiring_id[:12])
                 return
+            self._seen.add(dedupe)
             LOG.info("[AGRENTING] submitted result for hiring %s", hiring_id[:12])
         except Exception as exc:
             LOG.warning("[AGRENTING] task %s failed: %s", hiring_id[:12], type(exc).__name__)
