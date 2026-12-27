@@ -171,9 +171,11 @@ def save_google_connection(tenant_id, refresh_token, scopes, blogs, selected_blo
                              (tenant_id, "google")).fetchone()
         cred_id = existing[0] if existing else str(uuid.uuid4())
         if existing:
+            scope_value = " ".join(scopes or [])
             _execute(conn, """UPDATE oauth_credentials SET google_subject=?,refresh_token_encrypted=?,
-                       scopes=?,updated_at=? WHERE tenant_id=? AND provider=?""",
-                     (google_subject, encrypted, " ".join(scopes or []), now, tenant_id, "google"))
+                       scopes=CASE WHEN ?='' THEN scopes ELSE ? END,updated_at=?
+                       WHERE tenant_id=? AND provider=?""",
+                     (google_subject, encrypted, scope_value, scope_value, now, tenant_id, "google"))
         else:
             _execute(conn, """INSERT INTO oauth_credentials
                        (id,tenant_id,provider,google_subject,refresh_token_encrypted,scopes,created_at,updated_at)
@@ -250,9 +252,11 @@ def save_google_token(tenant_id, refresh_token, scopes, google_subject=None):
         existing = _execute(conn, "SELECT id FROM oauth_credentials WHERE tenant_id=? AND provider=?",
                              (tenant_id, "google")).fetchone()
         if existing:
+            scope_value = " ".join(scopes or [])
             _execute(conn, """UPDATE oauth_credentials SET google_subject=?,refresh_token_encrypted=?,
-                       scopes=?,updated_at=? WHERE tenant_id=? AND provider=?""",
-                     (google_subject, encrypted, " ".join(scopes or []), now, tenant_id, "google"))
+                       scopes=CASE WHEN ?='' THEN scopes ELSE ? END,updated_at=?
+                       WHERE tenant_id=? AND provider=?""",
+                     (google_subject, encrypted, scope_value, scope_value, now, tenant_id, "google"))
         else:
             _execute(conn, """INSERT INTO oauth_credentials
                        (id,tenant_id,provider,google_subject,refresh_token_encrypted,scopes,created_at,updated_at)
