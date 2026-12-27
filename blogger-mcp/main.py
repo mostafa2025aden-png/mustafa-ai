@@ -1,4 +1,5 @@
 import base64
+from contextlib import asynccontextmanager
 import contextvars
 import hashlib
 import html
@@ -34,6 +35,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request as StarletteRequest
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.routing import Mount, Route
+from agrenting_worker import AgrentingWorker
 
 SCOPES = [
     "https://www.googleapis.com/auth/blogger",
@@ -1517,7 +1519,20 @@ async def health(request: StarletteRequest):
 
 _mcp_app = mcp.http_app(path="/mcp")
 _mcp_app.add_middleware(BearerAuthMiddleware)
-app = Starlette(lifespan=_mcp_app.lifespan, routes=[
+
+
+@asynccontextmanager
+async def lifespan(app):
+    async with _mcp_app.lifespan(app):
+        worker = AgrentingWorker()
+        worker.start()
+        try:
+            yield
+        finally:
+            worker.stop()
+
+
+app = Starlette(lifespan=lifespan, routes=[
     Route("/.well-known/oauth-protected-resource/mcp", oauth_protected_resource, methods=["GET"]),
     Route("/.well-known/oauth-protected-resource", oauth_protected_resource, methods=["GET"]),
     Route("/.well-known/oauth-authorization-server", oauth_authorization_server, methods=["GET"]),
