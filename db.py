@@ -60,7 +60,7 @@ def _restore_from_sheet(conn):
         cnt = conn.execute("SELECT COUNT(*) FROM mems").fetchone()[0]
         if cnt > 0:
             return
-        r = requests.get(url, timeout=10, allow_redirects=True)
+        r = requests.get(url, timeout=5, allow_redirects=True)
         if r.status_code != 200:
             return
         rows = r.json()
@@ -78,6 +78,20 @@ def _restore_from_sheet(conn):
     except Exception:
         pass
 
+
+
+def _restore_from_sheet_background():
+    """Restore legacy memories without blocking the first web request."""
+    conn = None
+    try:
+        conn = _connect_db()
+        _restore_from_sheet(conn)
+    except Exception as exc:
+        # Startup must remain available even if the external sheet is unavailable.
+        print(f"Google Sheets background restore skipped: {type(exc).__name__}")
+    finally:
+        if conn is not None:
+            conn.close()
 
 def _init_db_once():
     global _INITIALIZED
@@ -118,10 +132,17 @@ def _init_db_once():
             if conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0] == 0:
                 conn.execute("INSERT INTO rooms(username, title) VALUES(?,?)", ("مصطفى", "الرئيسية"))
             conn.commit()
-            _restore_from_sheet(conn)
         finally:
             conn.close()
         _INITIALIZED = True
+        # Never make application startup wait for the external Google Sheets bridge.
+        # The worker opens its own SQLite connection; the request thread returns immediately.
+        if _sheet_url():
+            threading.Thread(
+                target=_restore_from_sheet_background,
+                name="google-sheets-restore",
+                daemon=True,
+            ).start()
 
 
 class PersistentDB:
