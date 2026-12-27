@@ -7,7 +7,8 @@ from typing import Any
 OWNER = "OWNER"
 CLIENT_PRO = "CLIENT_PRO"
 CLIENT_BASIC = "CLIENT_BASIC"
-ROLES = {OWNER, CLIENT_PRO, CLIENT_BASIC}
+MARKETPLACE = "MARKETPLACE"
+ROLES = {OWNER, CLIENT_PRO, CLIENT_BASIC, MARKETPLACE}
 READ, WRITE, PUBLISH, DESTRUCTIVE = "READ", "WRITE", "PUBLISH", "DESTRUCTIVE"
 RISKS = {READ, WRITE, PUBLISH, DESTRUCTIVE}
 
@@ -129,6 +130,12 @@ def authorize_tool(tool_name: str, arguments: dict[str, Any] | None, identity: d
         return {"allowed": False, "risk": risk, "reason": "Missing or invalid authenticated role."}
     if role == OWNER:
         return {"allowed": True, "risk": risk, "reason": "Owner role authorized."}
+    if role == MARKETPLACE:
+        if tool_name not in {"search_web", "open_url"}:
+            return {"allowed": False, "risk": risk, "reason": "Marketplace agents are restricted to public web research tools."}
+        if not str(actor.get("tenant_id") or "").strip():
+            return {"allowed": False, "risk": risk, "reason": "A marketplace execution identity is required."}
+        return {"allowed": True, "risk": risk, "reason": "Marketplace public-research tool authorized."}
     if tool_name in OWNER_ONLY_TOOLS or tool_name not in CLIENT_TOOL_ALLOWLIST:
         return {"allowed": False, "risk": risk, "reason": "This tool is not enabled for client tenants."}
     if risk == DESTRUCTIVE:
@@ -148,5 +155,6 @@ def authorize_tool(tool_name: str, arguments: dict[str, Any] | None, identity: d
 def allowed_tools_for_role(role: str) -> set[str]:
     role = str(role or "").upper()
     if role == OWNER: return set(TOOL_RISKS)
+    if role == MARKETPLACE: return {"search_web", "open_url"}
     if role in {CLIENT_PRO, CLIENT_BASIC}: return set(CLIENT_TOOL_ALLOWLIST)
     return set()
