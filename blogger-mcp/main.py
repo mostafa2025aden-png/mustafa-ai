@@ -804,8 +804,8 @@ async def oauth_authorize(request: StarletteRequest):
     scopes = normalize_scopes(requested_scope, legacy_owner=True)
     if not scopes:
         return _oauth_error("invalid_scope", "Requested scope contains unsupported permissions.")
-    # Keep the legacy alias for existing owner clients; new clients can request
-    # granular scopes such as blogger:read blogger:write admin:system.
+    # The legacy blogger alias is retained for OWNER compatibility. Client grants
+    # are narrowed after the customer authenticates in the authorization form.
     granted_scope = "blogger" if requested_scope == "blogger" else " ".join(sorted(scopes))
     tx = _signed_payload_encode({
         "client_id": client_id, "redirect_uri": redirect_uri, "challenge": challenge,
@@ -817,12 +817,13 @@ async def oauth_authorize(request: StarletteRequest):
         "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Mustafa Blogger MCP sign in</title></head><body style='font:16px sans-serif;max-width:420px;margin:48px auto;padding:16px'>"
         "<h2>تسجيل الدخول إلى Mustafa Blogger MCP</h2>"
-        "<p>أدخل كلمة سر MCP_SECRET للسماح لهذا العميل بالوصول إلى أدوات Blogger.</p>"
+        "<p>سجّل الدخول بحساب العميل. دخول المالك يبقى عبر سر المالك فقط.</p>"
         f"<form method='post' action='{action}'>"
         f"<input type='hidden' name='transaction' value='{html.escape(tx, quote=True)}'>"
-        "<label for='secret'>MCP_SECRET</label><br>"
-        "<input id='secret' name='secret' type='password' autocomplete='current-password' required "
-        "style='box-sizing:border-box;width:100%;padding:12px;margin:10px 0'>"
+        "<label>بريد العميل</label><input name='email' type='email' autocomplete='username'>"
+        "<label>كلمة مرور العميل</label><input name='password' type='password' autocomplete='current-password'>"
+        "<hr><label>أو سر المالك (OWNER)</label>"
+        "<input name='secret' type='password' autocomplete='current-password'>"
         "<button type='submit' style='padding:10px 18px'>متابعة</button></form></body></html>",
         headers={"Cache-Control": "no-store"})
 
@@ -838,15 +839,45 @@ async def oauth_authorize_submit(request: StarletteRequest):
     if not record:
         return HTMLResponse("<h2>انتهت جلسة التفويض. أعد المحاولة من ChatGPT.</h2>", status_code=400)
     expected = os.getenv("MCP_SECRET", "")
-    if not expected or not hmac.compare_digest(secret.encode(), expected.encode()):
-        return HTMLResponse(
-            "<h2>كلمة السر غير صحيحة</h2><p>ارجع وأعد بدء التفويض.</p>",
-            status_code=401, headers={"Cache-Control": "no-store"},
-        )
+    identity = None
+    if expected and secret and hmac.compare_digest(secret.encode(), expected.encode()):
+        identity = {"role": OWNER}
+        granted_scope = record["scope"]
+    else:
+        identity = tenant_store.authenticate(form.get("email", ""), form.get("password", ""))
+        if not identity:
+            return HTMLResponse(
+                "<h2>بيانات دخول العميل غير صحيحة</h2><p>أعد المحاولة.</p>",
+                status_code=401, headers={"Cache-Control": "no-store"},
+            )
+        tenant = tenant_store.tenant_context(identity["tenant_id"])
+        if not tenant or not tenant.get("allowed_blog_ids"):
+            return HTMLResponse(
+                "<h2>اربط مدونة Blogger أولاً</h2><p>سجّل الدخول إلى لوحة العميل واربط حساب Google.</p>",
+                status_code=403, headers={"Cache-Control": "no-store"},
+            )
+        requested = record["scope"]
+        if requested == "blogger":
+            scopes = {"blogger:read", "blogger:write"}
+            if tenant["role"] == CLIENT_PRO and tenant["publish_enabled"]:
+                scopes.add("blogger:publish")
+        else:
+            scopes = normalize_scopes(requested, legacy_owner=False)
+            scopes &= {"blogger:read", "blogger:write"}
+            if tenant["role"] == CLIENT_PRO and tenant["publish_enabled"]:
+                scopes |= (normalize_scopes(requested, legacy_owner=False) & {"blogger:publish"})
+        if not scopes:
+            return _oauth_error("invalid_scope", "The requested permissions are not available to this client plan.")
+        granted_scope = " ".join(sorted(scopes))
+    tenant_id = identity.get("tenant_id")
+    tenant_claims = tenant_store.tenant_context(tenant_id) if tenant_id else {}
     code = _signed_payload_encode({
         "client_id": record["client_id"], "redirect_uri": record["redirect_uri"],
         "challenge": record["challenge"], "state": record["state"],
-        "resource": record["resource"], "scope": record["scope"],
+        "resource": record["resource"], "scope": granted_scope,
+        "role": identity["role"], "tenant_id": tenant_id,
+        "allowed_blog_ids": (tenant_claims or {}).get("allowed_blog_ids", []),
+        "publish_enabled": (tenant_claims or {}).get("publish_enabled", False),
         "exp": int(time.time()) + _OAUTH_CODE_TTL,
     }, "oauth-code")
     separator = "&" if urlsplit(record["redirect_uri"]).query else "?"
@@ -883,10 +914,18 @@ async def oauth_token(request: StarletteRequest):
             if not requested_scopes or not requested_scopes.issubset(refresh_scopes):
                 return _oauth_error("invalid_scope", "The requested scope exceeds the original authorization.")
         now = int(time.time())
+        role = refresh.get("role", OWNER)
+        tenant_id = refresh.get("tenant_id")
+        tenant_claims = tenant_store.tenant_context(tenant_id) if role != OWNER and tenant_id else {}
+        if role != OWNER and (not tenant_claims or not tenant_claims.get("allowed_blog_ids")):
+            return _oauth_error("invalid_grant", "The customer tenant is inactive or has no connected blog.")
         access_token = _jwt_encode({
             "iss": _oauth_base(request), "sub": client_id, "aud": resource,
             "iat": now, "exp": now + _OAUTH_ACCESS_TTL, "jti": secrets.token_urlsafe(16),
-            "client_id": client_id, "scope": refresh["scope"], "role": OWNER,
+            "client_id": client_id, "scope": refresh["scope"], "role": role,
+            "tenant_id": tenant_id,
+            "allowed_blog_ids": (tenant_claims or {}).get("allowed_blog_ids", []),
+            "publish_enabled": (tenant_claims or {}).get("publish_enabled", False),
         })
         return JSONResponse({
             "access_token": access_token,
@@ -909,18 +948,23 @@ async def oauth_token(request: StarletteRequest):
     if not hmac.compare_digest(calculated, record["challenge"]):
         return _oauth_error("invalid_grant", "PKCE verification failed.")
     now = int(time.time())
+    role = record.get("role", OWNER)
+    tenant_id = record.get("tenant_id")
+    tenant_claims = tenant_store.tenant_context(tenant_id) if role != OWNER and tenant_id else {}
+    if role != OWNER and (not tenant_claims or not tenant_claims.get("allowed_blog_ids")):
+        return _oauth_error("invalid_grant", "The customer tenant is inactive or has no connected blog.")
     token = _jwt_encode({
         "iss": _oauth_base(request), "sub": record["client_id"], "aud": record["resource"],
         "iat": now, "exp": now + _OAUTH_ACCESS_TTL, "jti": secrets.token_urlsafe(16),
-        "client_id": record["client_id"], "scope": record["scope"], "role": OWNER,
+        "client_id": record["client_id"], "scope": record["scope"], "role": role,
+        "tenant_id": tenant_id,
+        "allowed_blog_ids": (tenant_claims or {}).get("allowed_blog_ids", []),
+        "publish_enabled": (tenant_claims or {}).get("publish_enabled", False),
     })
     refresh_token = _signed_payload_encode({
-        "client_id": record["client_id"],
-        "resource": record["resource"],
-        "scope": record["scope"],
-        "iat": now,
-        "exp": now + _OAUTH_REFRESH_TTL,
-        "jti": secrets.token_urlsafe(24),
+        "client_id": record["client_id"], "resource": record["resource"],
+        "scope": record["scope"], "role": role, "tenant_id": tenant_id,
+        "iat": now, "exp": now + _OAUTH_REFRESH_TTL, "jti": secrets.token_urlsafe(24),
     }, "oauth-refresh")
     return JSONResponse({
         "access_token": token,
