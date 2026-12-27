@@ -35,7 +35,8 @@ def _connect():
         if psycopg is None:
             raise RuntimeError("Install psycopg[binary] to use PostgreSQL.")
         return psycopg.connect(url)
-    path = (os.getenv("TENANT_DB_PATH") or os.getenv("DB_PATH") or "mustafa.db").strip()
+    # Keep the tenant schema isolated from the legacy SQLite users table.
+    path = (os.getenv("TENANT_DB_PATH") or "mustafa_tenants.db").strip()
     conn = sqlite3.connect(path, timeout=30, check_same_thread=False)
     conn.execute("PRAGMA foreign_keys=ON")
     conn.row_factory = sqlite3.Row
