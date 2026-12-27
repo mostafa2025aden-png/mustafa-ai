@@ -54,8 +54,10 @@ def _tenant_required():
 
 
 def _google_config():
-    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
-    client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    # Prefer tenant-specific GOOGLE_* names; fall back to the existing Blogger OAuth
+    # credentials so deployments do not need to duplicate secret values in Render.
+    client_id = (os.getenv("GOOGLE_CLIENT_ID") or os.getenv("BLOGGER_CLIENT_ID") or "").strip()
+    client_secret = (os.getenv("GOOGLE_CLIENT_SECRET") or os.getenv("BLOGGER_CLIENT_SECRET") or "").strip()
     redirect_uri = os.getenv("TENANT_GOOGLE_REDIRECT_URI", "").strip()
     if not redirect_uri:
         redirect_uri = request.url_root.rstrip("/") + url_for("tenant_onboarding.google_callback")
