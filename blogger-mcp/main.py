@@ -851,6 +851,8 @@ async def oauth_authorize_submit(request: StarletteRequest):
                 status_code=401, headers={"Cache-Control": "no-store"},
             )
         tenant = tenant_store.tenant_context(identity["tenant_id"])
+        if tenant:
+            identity["role"] = tenant["role"]
         if not tenant or not tenant.get("allowed_blog_ids"):
             return HTMLResponse(
                 "<h2>اربط مدونة Blogger أولاً</h2><p>سجّل الدخول إلى لوحة العميل واربط حساب Google.</p>",
