@@ -80,6 +80,14 @@ class TenantIsolationTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             tenant_store.get_tenant_refresh_token("owner")
 
+    def test_customer_login_resolves_only_the_registered_tenant(self):
+        a = tenant_store.create_account("login-a@example.test", "long-test-password-2026", "A")
+        b = tenant_store.create_account("login-b@example.test", "another-long-password-2026", "B")
+        signed_in = tenant_store.authenticate("login-a@example.test", "long-test-password-2026")
+        self.assertEqual(signed_in["tenant_id"], a["tenant_id"])
+        self.assertNotEqual(signed_in["tenant_id"], b["tenant_id"])
+        self.assertIsNone(tenant_store.authenticate("login-a@example.test", "another-long-password-2026"))
+
     def test_unknown_or_inactive_tenant_has_no_context(self):
         self.assertIsNone(tenant_store.tenant_context("not-a-real-tenant"))
 
