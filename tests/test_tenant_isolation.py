@@ -64,6 +64,22 @@ class TenantIsolationTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_client_a_cannot_access_client_b_or_owner_resources(self):
+        a = self._tenant("isolated-a@example.test", "isolated-blog-a", "refresh-a")
+        b = self._tenant("isolated-b@example.test", "isolated-blog-b", "refresh-b")
+        ctx_a = tenant_store.tenant_context(a["tenant_id"])
+        identity = {"role": CLIENT_BASIC, **ctx_a}
+        self.assertFalse(authorize_tool("list_posts",
+            {"blog_id": "isolated-blog-b"}, identity)["allowed"])
+        self.assertFalse(authorize_tool("list_posts",
+            {"blog_id": "owner-private-blog"}, identity)["allowed"])
+        cross_tenant = authorize_tool("list_posts",
+            {"blog_id": "isolated-blog-a"}, identity, resource_tenant_id=b["tenant_id"])
+        self.assertFalse(cross_tenant["allowed"])
+        # OWNER credentials are not stored under any customer tenant.
+        with self.assertRaises(PermissionError):
+            tenant_store.get_tenant_refresh_token("owner")
+
     def test_unknown_or_inactive_tenant_has_no_context(self):
         self.assertIsNone(tenant_store.tenant_context("not-a-real-tenant"))
 
