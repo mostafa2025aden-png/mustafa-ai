@@ -23,6 +23,8 @@ app.config.update(
     MAX_CONTENT_LENGTH=int(os.environ.get("MAX_UPLOAD_BYTES", str(20 * 1024 * 1024))),
 )
 app.permanent_session_lifetime = datetime.timedelta(days=30)
+from tenant_onboarding import register_tenant_routes
+register_tenant_routes(app)
 register_chatgpt_bridge(app, blogger_manager, blogger_audit, gsc_inspector)
 _LOGIN_ATTEMPTS = {}
 _LOGIN_LOCK = threading.Lock()
