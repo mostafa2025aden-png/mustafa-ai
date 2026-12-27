@@ -236,3 +236,41 @@ def write_audit(tenant_id, actor_user_id, action, resource_type=None, resource_i
         conn.commit()
     finally:
         conn.close()
+
+
+def save_google_token(tenant_id, refresh_token, scopes, google_subject=None):
+    if not tenant_id or not refresh_token:
+        raise ValueError("Tenant and Google refresh token are required.")
+    encrypted = _cipher().encrypt(refresh_token.encode()).decode()
+    now = _now()
+    conn = _connect()
+    try:
+        existing = _execute(conn, "SELECT id FROM oauth_credentials WHERE tenant_id=? AND provider=?",
+                             (tenant_id, "google")).fetchone()
+        if existing:
+            _execute(conn, """UPDATE oauth_credentials SET google_subject=?,refresh_token_encrypted=?,
+                       scopes=?,updated_at=? WHERE tenant_id=? AND provider=?""",
+                     (google_subject, encrypted, " ".join(scopes or []), now, tenant_id, "google"))
+        else:
+            _execute(conn, """INSERT INTO oauth_credentials
+                       (id,tenant_id,provider,google_subject,refresh_token_encrypted,scopes,created_at,updated_at)
+                       VALUES(?,?,?,?,?,?,?,?)""",
+                     (str(uuid.uuid4()), tenant_id, "google", google_subject, encrypted,
+                      " ".join(scopes or []), now, now))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def list_tenant_blogs(tenant_id):
+    conn = _connect()
+    try:
+        return [dict(row) if isinstance(row, sqlite3.Row) else
+                {"blog_id": row[0], "blog_name": row[1], "blog_url": row[2]}
+                for row in _execute(conn, """SELECT blog_id,blog_name,blog_url FROM blog_connections
+                    WHERE tenant_id=? AND status='active' ORDER BY created_at""", (tenant_id,)).fetchall()]
+    finally:
+        conn.close()
