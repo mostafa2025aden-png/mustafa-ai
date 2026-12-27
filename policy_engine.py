@@ -113,7 +113,11 @@ def _tenant_blog_allowed(name: str, args: dict[str, Any], identity: dict[str, An
         # This legacy wrapper targets a process-wide BLOG_ID, so clients cannot use it.
         return False
     blog_id = str(args.get("blog_id") or "").strip()
-    return bool(blog_id and blog_id in allowed_ids)
+    # A single-blog tenant has an unambiguous server-side default. Multi-blog
+    # tenants must specify a blog_id so the request cannot choose implicitly.
+    if not blog_id:
+        return len(allowed_ids) == 1
+    return blog_id in allowed_ids
 
 def authorize_tool(tool_name: str, arguments: dict[str, Any] | None, identity: dict[str, Any] | None,
                    resource_tenant_id: str | None = None) -> dict[str, Any]:
