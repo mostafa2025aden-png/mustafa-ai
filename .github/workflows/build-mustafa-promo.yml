@@ -1,0 +1,71 @@
+name: Build Mustafa Guides Promo Video
+
+on:
+  push:
+    paths:
+      - ".github/workflows/build-mustafa-promo.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install video tools and Arabic fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg python3-pil fonts-noto-core
+      - name: Render vertical promo
+        run: |
+          mkdir -p promo
+          cat > /tmp/render.py <<'PY'
+          from PIL import Image, ImageDraw, ImageFont
+          import os, subprocess
+          W,H=720,1280
+          navy=(8,20,43); blue=(35,112,225); white=(245,248,255); muted=(180,199,225)
+          font='/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf'
+          bold='/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf'
+          if not os.path.exists(font):
+              font='/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'; bold=font
+          def f(sz,b=False): return ImageFont.truetype(bold if b else font,sz)
+          slides=[
+            ("شروحات وحلول تقنية","مدونة مصطفى التقنية"),
+            ("معلومة أوضح..","واستخدام أذكى"),
+            ("افهم التقنية","واستخدمها بثقة"),
+            ("أدلة ومقالات تقنية","بلغة واضحة ومباشرة"),
+            ("مدونة مصطفى التقنية","mustafa-guides.blogspot.com"),
+            ("زر المدونة واكتشف المزيد","mustafa-guides.blogspot.com"),
+          ]
+          for i,(a,b) in enumerate(slides):
+            im=Image.new('RGB',(W,H),navy); d=ImageDraw.Draw(im)
+            for y in range(H):
+              t=y/H
+              c=tuple(int(navy[k]*(1-t)+((12,45,91)[k])*t) for k in range(3))
+              d.line((0,y,W,y),fill=c)
+            d.rounded_rectangle((42,48,678,1232),radius=38,outline=(36,90,158),width=3)
+            d.ellipse((250,185,470,405),fill=(14,43,83),outline=blue,width=5)
+            d.text((360,295),"M",font=f(112,True),fill=white,anchor="mm")
+            d.rounded_rectangle((125,505,595,513),radius=4,fill=blue)
+            d.text((360,625),a,font=f(54,True),fill=white,anchor="mm",direction="rtl",language="ar")
+            d.text((360,730),b,font=f(36),fill=muted,anchor="mm",direction="rtl" if i<5 else "ltr",language="ar" if i<5 else None)
+            d.rounded_rectangle((120,930,600,1035),radius=28,fill=blue)
+            d.text((360,982),"MUSTAFA GUIDES",font=f(32,True),fill=white,anchor="mm")
+            d.text((360,1120),"شروحات تقنية • حلول عملية • معرفة مفيدة",font=f(25),fill=muted,anchor="mm",direction="rtl",language="ar")
+            im.save(f'/tmp/frame{i:02d}.png')
+          subprocess.run(['ffmpeg','-y','-framerate','1/2.5','-i','/tmp/frame%02d.png','-vf','scale=720:1280,format=yuv420p','-c:v','libx264','-preset','veryfast','-crf','25','-r','25','-movflags','+faststart','promo/mustafa-guides-promo.mp4'],check=True)
+          PY
+          python3 /tmp/render.py
+          test -s promo/mustafa-guides-promo.mp4
+          ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 promo/mustafa-guides-promo.mp4
+      - name: Publish generated video to public repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add promo/mustafa-guides-promo.mp4
+          git commit -m "Add generated Mustafa Guides promo video" || exit 0
+          git push origin HEAD:main
