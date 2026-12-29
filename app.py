@@ -778,6 +778,95 @@ def task_status(job_id):
         "video": murl if mtype == "video" else "",
     })
 
+
+# Public visitor assistant: isolated from owner tools, memory, files and Blogger actions.
+_VISITOR_LIMITS = {}
+_VISITOR_LOCK = threading.Lock()
+_VISITOR_WINDOW = 600
+_VISITOR_MAX = 8
+
+def _visitor_allowed(ip):
+    now = time.time()
+    with _VISITOR_LOCK:
+        recent = [stamp for stamp in _VISITOR_LIMITS.get(ip, []) if now - stamp < _VISITOR_WINDOW]
+        _VISITOR_LIMITS[ip] = recent
+        if len(recent) >= _VISITOR_MAX:
+            return False
+        recent.append(now)
+        _VISITOR_LIMITS[ip] = recent
+        return True
+
+
+@app.route("/visitor", methods=["GET"])
+def visitor_widget():
+    return """<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#eef2ff;font:15px system-ui}
+.wrap{height:100dvh;display:flex;flex-direction:column;border:1px solid #26344d;border-radius:16px;overflow:hidden}
+header{padding:14px;background:#101d33;border-bottom:1px solid #26344d}
+header b{font-size:17px;color:#60a5fa}header small{display:block;color:#a9b8ce;margin-top:4px}
+#messages{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:90%;padding:11px 13px;border-radius:13px;white-space:pre-wrap;line-height:1.7}
+.bot{background:#17263d;align-self:flex-start}.user{background:#075985;align-self:flex-end}
+form{display:flex;gap:8px;padding:10px;background:#101d33}
+textarea{flex:1;resize:none;min-height:44px;max-height:110px;border-radius:10px;border:1px solid #40516d;background:#0b1220;color:white;padding:10px;font:inherit}
+button{border:0;border-radius:10px;padding:0 17px;background:#0284c7;color:white;font-weight:bold}
+button:disabled{opacity:.5}
+</style>
+<div class="wrap"><header><b>مساعد مصطفى AI</b><small>اسأل عن التقنية والشروحات المنشورة في المدونة</small></header>
+<div id="messages"><div class="msg bot">مرحباً بك. أستطيع مساعدتك في الأسئلة التقنية والشروحات العامة.</div></div>
+<form id="form"><textarea id="q" maxlength="1000" placeholder="اكتب سؤالك هنا..." required></textarea><button id="send">إرسال</button></form></div>
+<script>
+const form=document.getElementById('form'),q=document.getElementById('q'),send=document.getElementById('send'),box=document.getElementById('messages');
+function bubble(t,c){const d=document.createElement('div');d.className='msg '+c;d.textContent=t;box.appendChild(d);box.scrollTop=box.scrollHeight;return d}
+form.addEventListener('submit',async e=>{e.preventDefault();const text=q.value.trim();if(!text)return;bubble(text,'user');q.value='';send.disabled=true;const wait=bubble('جاري التفكير...','bot');try{const r=await fetch('/visitor_chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text})});const d=await r.json();wait.textContent=d.reply||'تعذر الحصول على رد.'}catch(_){wait.textContent='تعذر الاتصال حالياً. حاول مرة أخرى.'}finally{send.disabled=false;q.focus();}});
+</script></html>"""
+
+
+@app.route("/visitor_chat", methods=["POST"])
+def visitor_chat():
+    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    if not _visitor_allowed(ip):
+        return jsonify({"reply": "وصلت إلى الحد المؤقت للأسئلة. حاول بعد عشر دقائق."}), 429
+    data = request.get_json(silent=True) or {}
+    message = data.get("message", "")
+    if not isinstance(message, str):
+        return jsonify({"reply": "الرسالة غير صالحة."}), 400
+    message = message.strip()
+    if not message or len(message) > 1000:
+        return jsonify({"reply": "اكتب سؤالاً لا يتجاوز 1000 حرف."}), 400
+    keys = get_gemini_api_keys()
+    if not keys:
+        return jsonify({"reply": "المساعد غير متاح مؤقتاً. حاول لاحقاً."}), 503
+    prompt = (
+        "أنت مساعد تقني لزوار مدونة مصطفى Guides. أجب بالعربية الواضحة وباختصار مفيد. "
+        "ساعد في الشروحات التقنية العامة فقط. لا تدّعِ أنك قرأت مقالاً محدداً أو نفذت إجراءً. "
+        "لا تطلب كلمات مرور أو رموز تحقق أو بيانات شخصية. لا تنفذ أو تقترح إجراءات على حسابات المالك. "
+        "إذا كان السؤال خارج التقنية فاعتذر باختصار ووجّه المستخدم لموضوعات المدونة.\n\n"
+        f"سؤال الزائر: {message}"
+    )
+    host = ".".join(["generativelanguage", "googleapis", "com"])
+    for api_key in keys[:2]:
+        try:
+            response = requests.post(
+                f"https://{host}/v1beta/models/gemini-3.5-flash-lite:generateContent",
+                headers={"x-goog-api-key": api_key},
+                json={"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                      "generationConfig": {"temperature": 0.4, "maxOutputTokens": 500}},
+                timeout=20,
+            )
+            payload = response.json()
+            if response.ok:
+                parts = payload.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                answer = "".join(p.get("text", "") for p in parts).strip()
+                if answer:
+                    return jsonify({"reply": answer})
+        except Exception:
+            continue
+    return jsonify({"reply": "تعذر توليد الرد الآن. حاول بعد قليل."}), 503
+
+
 def _process_uploaded_image(upload):
     """Decode, constrain, and re-encode an uploaded image before storage or model use."""
     import io
