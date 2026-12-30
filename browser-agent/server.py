@@ -6,7 +6,7 @@ import socket
 from urllib.parse import urlparse
 
 import uvicorn
-from fastmcp import FastMCP
+from fastmcp import FastMCP, Image
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -16,10 +16,7 @@ from starlette.routing import Mount, Route
 from playwright.async_api import async_playwright
 
 mcp = FastMCP("Mustafa AI Browser")
-_playwright = None
-_browser = None
-_context = None
-_page = None
+_playwright = _browser = _context = _page = None
 _lock = asyncio.Lock()
 
 def validate_url(url: str) -> str:
@@ -36,7 +33,7 @@ def validate_url(url: str) -> str:
             addresses = [ipaddress.ip_address(item[4][0]) for item in socket.getaddrinfo(host, None)]
         except Exception as exc:
             raise ValueError("Could not safely resolve this hostname.") from exc
-    if any(addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved or addr.is_multicast or addr.is_unspecified for addr in addresses):
+    if any(a.is_private or a.is_loopback or a.is_link_local or a.is_reserved or a.is_multicast or a.is_unspecified for a in addresses):
         raise ValueError("Private or reserved network destinations are blocked.")
     return url
 
@@ -49,11 +46,18 @@ async def ensure_page():
     _context = await _browser.new_context(viewport={"width": 1365, "height": 900}, locale="ar")
     _page = await _context.new_page()
     _page.set_default_timeout(12000)
+    async def guard_request(route):
+        try:
+            validate_url(route.request.url)
+            await route.continue_()
+        except Exception:
+            await route.abort("blockedbyclient")
+    await _page.route("**/*", guard_request)
     return _page
 
 @mcp.tool()
 async def browser_open(url: str) -> str:
-    """Open a public website in the remote browser and return its title and final URL."""
+    """Open a public website and return its title and final URL."""
     url = validate_url(url)
     async with _lock:
         page = await ensure_page()
@@ -62,23 +66,21 @@ async def browser_open(url: str) -> str:
 
 @mcp.tool()
 async def browser_read() -> str:
-    """Read visible page text from the currently open website."""
+    """Read visible text from the current page."""
     async with _lock:
         page = await ensure_page()
         return (await page.locator("body").inner_text(timeout=12000))[:24000]
 
 @mcp.tool()
-async def browser_screenshot() -> str:
-    """Capture the current page screenshot and return it as a base64 PNG data URL."""
-    import base64
+async def browser_screenshot() -> Image:
+    """Return a screenshot image of the current browser viewport."""
     async with _lock:
         page = await ensure_page()
-        data = await page.screenshot(full_page=False, type="png")
-        return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
+        return Image(data=await page.screenshot(full_page=False, type="png"), format="png")
 
 @mcp.tool()
 async def browser_click_link(link_text: str) -> str:
-    """Click a visible link by its exact accessible name. Does not click buttons or submit forms."""
+    """Click a visible link by exact accessible name; buttons and form submission are excluded."""
     async with _lock:
         page = await ensure_page()
         link = page.get_by_role("link", name=link_text, exact=True)
@@ -88,7 +90,7 @@ async def browser_click_link(link_text: str) -> str:
 
 @mcp.tool()
 async def browser_fill(label_or_placeholder: str, value: str) -> str:
-    """Fill a visible form field by label or placeholder. Does not submit the form."""
+    """Fill a field by exact label or placeholder. Never submits the form."""
     async with _lock:
         page = await ensure_page()
         field = page.get_by_label(label_or_placeholder, exact=True)
@@ -109,7 +111,7 @@ async def browser_back() -> str:
 
 @mcp.tool()
 async def browser_close() -> str:
-    """Close the current browser session and clear its in-memory page state."""
+    """Close the browser session and clear its in-memory page state."""
     global _playwright, _browser, _context, _page
     async with _lock:
         if _browser:
