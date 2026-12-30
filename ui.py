@@ -442,42 +442,89 @@ function startListening() {
   }
 }
 
-function speakLiveReply(text) {
+async function speakLiveReply(text) {
   if (!isLiveActive) return;
+  const status = document.getElementById('liveStatus');
   if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
-    document.getElementById('liveStatus').innerText = 'تم عرض الرد نصياً؛ هذا المتصفح لا يدعم القراءة الصوتية.';
-    startListening();
+    status.innerText = 'ظهر الرد كتابةً، لكن المتصفح لا يدعم النطق الصوتي.';
+    setTimeout(() => { if (isLiveActive) startListening(); }, 1200);
     return;
   }
 
-  let cleanText = text
+  const cleanText = String(text || '')
     .replace(/https?:\/\/\S+/gi, '')
     .replace(/[`*#\-_~>]/g, '')
     .replace(/[\n\r]+/g, ' ')
     .trim();
+  if (!cleanText) {
+    status.innerText = 'وصل رد فارغ؛ سأعود للاستماع.';
+    setTimeout(() => { if (isLiveActive) startListening(); }, 700);
+    return;
+  }
 
-  document.getElementById('liveStatus').innerText = '🔊 جاري قراءة الرد الصوتي...';
-  window.speechSynthesis.cancel();
-  
+  const synth = window.speechSynthesis;
+  status.innerText = '🔊 أجهّز الصوت العربي لقراءة الرد...';
+  synth.cancel();
+  synth.resume();
+
+  // Android Chrome may populate its voice list asynchronously after the page opens.
+  let voices = synth.getVoices();
+  if (!voices.length) {
+    await new Promise(resolve => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        synth.removeEventListener('voiceschanged', onVoices);
+        clearTimeout(timer);
+        resolve();
+      };
+      const onVoices = () => { voices = synth.getVoices(); if (voices.length) finish(); };
+      const timer = setTimeout(finish, 1400);
+      synth.addEventListener('voiceschanged', onVoices);
+    });
+    voices = synth.getVoices();
+  }
+  if (!isLiveActive) return;
+
   const utterance = new SpeechSynthesisUtterance(cleanText);
   utterance.lang = 'ar-SA';
-  
-  const voices = window.speechSynthesis.getVoices();
-  const arVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ar'));
+  utterance.rate = 0.96;
+  utterance.pitch = 1;
+  const arVoice = voices.find(v => v.lang && /^ar([_-]|$)/i.test(v.lang));
   if (arVoice) utterance.voice = arVoice;
 
-  utterance.onend = function() {
-    if (isLiveActive) {
-      setTimeout(() => startListening(), 500);
-    }
+  let started = false;
+  let finished = false;
+  let startWatchdog = null;
+  const resumeListening = (message) => {
+    if (finished) return;
+    finished = true;
+    if (startWatchdog) clearTimeout(startWatchdog);
+    if (!isLiveActive) return;
+    if (message) status.innerText = message;
+    setTimeout(() => { if (isLiveActive) startListening(); }, 900);
   };
-  utterance.onerror = function() {
-    if (isLiveActive) {
-      setTimeout(() => startListening(), 500);
-    }
+  utterance.onstart = () => {
+    started = true;
+    if (startWatchdog) clearTimeout(startWatchdog);
+    status.innerText = '🔊 مصطفى يتحدث الآن...';
+  };
+  utterance.onend = () => resumeListening('انتهى الرد الصوتي. أستمع لك الآن...');
+  utterance.onerror = (event) => {
+    const reason = event && event.error ? event.error : 'تعذر تشغيل الصوت';
+    resumeListening('ظهر الرد كتابةً، لكن تعذر تشغيل الصوت (' + reason + '). تحقق من صوت الهاتف ومحرك تحويل النص إلى كلام.');
   };
 
-  window.speechSynthesis.speak(utterance);
+  startWatchdog = setTimeout(() => {
+    if (!started) {
+      synth.cancel();
+      resumeListening('لم يبدأ نطق الرد. تحقق من تفعيل تحويل النص إلى كلام في إعدادات الهاتف.');
+    }
+  }, 6500);
+
+  synth.resume();
+  synth.speak(utterance);
 }
 </script>
 <div id="imgViewer" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:999;flex-direction:column;align-items:center;justify-content:center;overflow:auto;">
