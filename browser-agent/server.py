@@ -1,6 +1,5 @@
 import asyncio
 from contextlib import asynccontextmanager
-import hmac
 import ipaddress
 import os
 import socket
@@ -10,14 +9,29 @@ import uvicorn
 from fastmcp import FastMCP
 from fastmcp.utilities.types import Image
 from starlette.applications import Starlette
-from starlette.middleware import Middleware
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from playwright.async_api import async_playwright
 
-mcp = FastMCP("Mustafa AI Browser")
+AUTH_MODE = os.environ.get("BROWSER_AUTH_MODE", "test").lower()
+
+if AUTH_MODE == "oauth":
+    oauth_client_id = os.environ.get("BROWSER_OAUTH_CLIENT_ID", "")
+    oauth_client_secret = os.environ.get("BROWSER_OAUTH_CLIENT_SECRET", "")
+    if not oauth_client_id or not oauth_client_secret:
+        raise RuntimeError("OAuth mode requires BROWSER_OAUTH_CLIENT_ID and BROWSER_OAUTH_CLIENT_SECRET.")
+    from fastmcp.server.auth.providers.google import GoogleProvider
+    oauth_auth = GoogleProvider(
+        client_id=oauth_client_id,
+        client_secret=oauth_client_secret,
+        base_url="https://mustafa-ai-browser.onrender.com",
+    )
+elif AUTH_MODE == "test":
+    oauth_auth = None
+else:
+    raise RuntimeError("BROWSER_AUTH_MODE must be test or oauth.")
+
+mcp = FastMCP("Mustafa AI Browser", auth=oauth_auth)
 _playwright = _browser = _context = _page = None
 _lock = asyncio.Lock()
 
@@ -26,9 +40,9 @@ def validate_url(url: str) -> str:
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("Only public http/https URLs are allowed.")
     host = parsed.hostname.lower()
-    # Temporary connector-test mode is deliberately restricted to example.com.
-    if os.environ.get("BROWSER_AUTH_MODE", "bearer").lower() == "test" and host not in ("example.com", "www.example.com", "iana.org", "www.iana.org", "httpbin.org", "www.httpbin.org"):
-        raise ValueError("Temporary unauthenticated test mode only permits example.com.")
+    # Unauthenticated test mode is deliberately restricted to known demo domains.
+    if AUTH_MODE == "test" and host not in ("example.com", "www.example.com", "iana.org", "www.iana.org", "httpbin.org", "www.httpbin.org"):
+        raise ValueError("Temporary unauthenticated test mode only permits approved demo domains.")
     if host in ("localhost", "localhost.localdomain") or host.endswith((".local", ".internal")):
         raise ValueError("Local and internal hosts are blocked.")
     try:
@@ -126,20 +140,6 @@ async def browser_close() -> str:
         _playwright = _browser = _context = _page = None
     return "Browser session closed."
 
-class BearerAuthMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
-        if request.url.path == "/health":
-            return await call_next(request)
-        # Temporary mode is only for the initial ChatGPT MCP handshake. The browser
-        # URL validator restricts it to example.com; switch back to bearer after test.
-        if os.environ.get("BROWSER_AUTH_MODE", "bearer").lower() == "test":
-            return await call_next(request)
-        expected = os.environ.get("BROWSER_API_TOKEN", "")
-        supplied = request.headers.get("authorization", "")
-        if not expected or not hmac.compare_digest(supplied, "Bearer " + expected):
-            return JSONResponse({"error": "unauthorized"}, status_code=401)
-        return await call_next(request)
-
 _browser_smoke_test = "pending"
 
 async def startup_smoke_test():
@@ -173,7 +173,12 @@ async def startup_smoke_test():
             await test_playwright.stop()
 
 async def health(_request):
-    return JSONResponse({"status": "ok", "service": "mustafa-ai-browser", "browser_smoke_test": _browser_smoke_test})
+    return JSONResponse({
+        "status": "ok",
+        "service": "mustafa-ai-browser",
+        "browser_smoke_test": _browser_smoke_test,
+        "auth_mode": AUTH_MODE,
+    })
 
 mcp_app = mcp.http_app(path="/mcp", transport="streamable-http")
 
@@ -197,7 +202,6 @@ app = Starlette(
         Route("/health", health, methods=["GET"]),
         Mount("/", app=mcp_app),
     ],
-    middleware=[Middleware(BearerAuthMiddleware)],
     lifespan=lifespan,
 )
 
