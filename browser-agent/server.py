@@ -175,23 +175,27 @@ async def startup_smoke_test():
 async def health(_request):
     return JSONResponse({"status": "ok", "service": "mustafa-ai-browser", "browser_smoke_test": _browser_smoke_test})
 
+mcp_app = mcp.http_app(path="/mcp", transport="streamable-http")
+
 @asynccontextmanager
-async def lifespan(_app):
-    smoke_task = asyncio.create_task(startup_smoke_test())
-    try:
-        yield
-    finally:
-        if not smoke_task.done():
-            smoke_task.cancel()
-            try:
-                await smoke_task
-            except asyncio.CancelledError:
-                pass
+async def lifespan(parent_app):
+    # FastMCP requires its own lifespan to initialize the Streamable HTTP task group.
+    async with mcp_app.lifespan(parent_app):
+        smoke_task = asyncio.create_task(startup_smoke_test())
+        try:
+            yield
+        finally:
+            if not smoke_task.done():
+                smoke_task.cancel()
+                try:
+                    await smoke_task
+                except asyncio.CancelledError:
+                    pass
 
 app = Starlette(
     routes=[
         Route("/health", health, methods=["GET"]),
-        Mount("/", app=mcp.http_app(path="/mcp", transport="streamable-http")),
+        Mount("/", app=mcp_app),
     ],
     middleware=[Middleware(BearerAuthMiddleware)],
     lifespan=lifespan,
