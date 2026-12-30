@@ -40,9 +40,7 @@ def validate_url(url: str) -> str:
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("Only public http/https URLs are allowed.")
     host = parsed.hostname.lower()
-    # Unauthenticated test mode is deliberately restricted to known demo domains.
-    if AUTH_MODE == "test" and host not in ("example.com", "www.example.com", "iana.org", "www.iana.org", "httpbin.org", "www.httpbin.org"):
-        raise ValueError("Temporary unauthenticated test mode only permits approved demo domains.")
+    # Browser access is open to public websites; private/internal network targets remain blocked below.
     if host in ("localhost", "localhost.localdomain") or host.endswith((".local", ".internal")):
         raise ValueError("Local and internal hosts are blocked.")
     try:
