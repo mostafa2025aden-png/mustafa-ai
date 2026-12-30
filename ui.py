@@ -77,7 +77,7 @@ form#bar{border-radius:20px;border-color:rgba(96,165,250,.25);padding:7px;box-sh
 #liveVoiceModal .voice-end{width:64px;height:64px;border-radius:50%;background:#e33b52;color:white;border:1px solid #ff8290;font-size:25px;box-shadow:0 8px 30px #e11d4855;cursor:pointer}
 @keyframes voiceFloat{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-9px) scale(1.025)}}
 @keyframes voiceRing{0%{transform:scale(.92);opacity:.8}100%{transform:scale(1.28);opacity:0}}
-@media(prefers-reduced-motion:reduce){#liveVoiceModal .voice-orb,#liveVoiceModal .voice-orb:before,#liveVoiceModal .voice-orb:after{animation:none}}
+@media(prefers-reduced-motion:reduce){ #liveVoiceModal .voice-orb,#liveVoiceModal .voice-orb:before,#liveVoiceModal .voice-orb:after{animation:none}}
 </style>
 </head>
 <body>
