@@ -1,0 +1,144 @@
+import asyncio
+import hmac
+import ipaddress
+import os
+import socket
+from urllib.parse import urlparse
+
+import uvicorn
+from fastmcp import FastMCP
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Mount, Route
+from playwright.async_api import async_playwright
+
+mcp = FastMCP("Mustafa AI Browser")
+_playwright = None
+_browser = None
+_context = None
+_page = None
+_lock = asyncio.Lock()
+
+def validate_url(url: str) -> str:
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Only public http/https URLs are allowed.")
+    host = parsed.hostname.lower()
+    if host in ("localhost", "localhost.localdomain") or host.endswith((".local", ".internal")):
+        raise ValueError("Local and internal hosts are blocked.")
+    try:
+        addresses = [ipaddress.ip_address(host)]
+    except ValueError:
+        try:
+            addresses = [ipaddress.ip_address(item[4][0]) for item in socket.getaddrinfo(host, None)]
+        except Exception as exc:
+            raise ValueError("Could not safely resolve this hostname.") from exc
+    if any(addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved or addr.is_multicast or addr.is_unspecified for addr in addresses):
+        raise ValueError("Private or reserved network destinations are blocked.")
+    return url
+
+async def ensure_page():
+    global _playwright, _browser, _context, _page
+    if _page is not None and not _page.is_closed():
+        return _page
+    _playwright = await async_playwright().start()
+    _browser = await _playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+    _context = await _browser.new_context(viewport={"width": 1365, "height": 900}, locale="ar")
+    _page = await _context.new_page()
+    _page.set_default_timeout(12000)
+    return _page
+
+@mcp.tool()
+async def browser_open(url: str) -> str:
+    """Open a public website in the remote browser and return its title and final URL."""
+    url = validate_url(url)
+    async with _lock:
+        page = await ensure_page()
+        await page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        return f"Title: {await page.title()}\nURL: {page.url}"
+
+@mcp.tool()
+async def browser_read() -> str:
+    """Read visible page text from the currently open website."""
+    async with _lock:
+        page = await ensure_page()
+        return (await page.locator("body").inner_text(timeout=12000))[:24000]
+
+@mcp.tool()
+async def browser_screenshot() -> str:
+    """Capture the current page screenshot and return it as a base64 PNG data URL."""
+    import base64
+    async with _lock:
+        page = await ensure_page()
+        data = await page.screenshot(full_page=False, type="png")
+        return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
+
+@mcp.tool()
+async def browser_click_link(link_text: str) -> str:
+    """Click a visible link by its exact accessible name. Does not click buttons or submit forms."""
+    async with _lock:
+        page = await ensure_page()
+        link = page.get_by_role("link", name=link_text, exact=True)
+        await link.first.click()
+        await page.wait_for_load_state("domcontentloaded", timeout=15000)
+        return f"Title: {await page.title()}\nURL: {page.url}"
+
+@mcp.tool()
+async def browser_fill(label_or_placeholder: str, value: str) -> str:
+    """Fill a visible form field by label or placeholder. Does not submit the form."""
+    async with _lock:
+        page = await ensure_page()
+        field = page.get_by_label(label_or_placeholder, exact=True)
+        if await field.count() == 0:
+            field = page.get_by_placeholder(label_or_placeholder, exact=True)
+        if await field.count() == 0:
+            raise ValueError("No field found with that exact label or placeholder.")
+        await field.first.fill(value)
+        return "Field filled. Form was not submitted."
+
+@mcp.tool()
+async def browser_back() -> str:
+    """Go back one page in the current browser tab."""
+    async with _lock:
+        page = await ensure_page()
+        await page.go_back(wait_until="domcontentloaded", timeout=15000)
+        return f"Title: {await page.title()}\nURL: {page.url}"
+
+@mcp.tool()
+async def browser_close() -> str:
+    """Close the current browser session and clear its in-memory page state."""
+    global _playwright, _browser, _context, _page
+    async with _lock:
+        if _browser:
+            await _browser.close()
+        if _playwright:
+            await _playwright.stop()
+        _playwright = _browser = _context = _page = None
+    return "Browser session closed."
+
+class BearerAuthMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        if request.url.path == "/health":
+            return await call_next(request)
+        expected = os.environ.get("BROWSER_API_TOKEN", "")
+        supplied = request.headers.get("authorization", "")
+        if not expected or not hmac.compare_digest(supplied, "Bearer " + expected):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        return await call_next(request)
+
+async def health(_request):
+    return JSONResponse({"status": "ok", "service": "mustafa-ai-browser"})
+
+app = Starlette(
+    routes=[
+        Route("/health", health, methods=["GET"]),
+        Mount("/", app=mcp.http_app(path="/mcp", transport="streamable-http")),
+    ],
+    middleware=[Middleware(BearerAuthMiddleware)],
+)
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "10000")))
