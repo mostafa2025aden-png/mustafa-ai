@@ -132,8 +132,28 @@ class BearerAuthMiddleware(BaseHTTPMiddleware):
             return JSONResponse({"error": "unauthorized"}, status_code=401)
         return await call_next(request)
 
+_browser_smoke_test = "pending"
+
+async def startup_smoke_test():
+    global _browser_smoke_test
+    try:
+        opened = await browser_open("https://example.com")
+        page_text = await browser_read()
+        screenshot = await browser_screenshot()
+        if "Example Domain" not in page_text or len(screenshot.data) < 100:
+            raise RuntimeError("Browser smoke test returned incomplete page content or screenshot.")
+        _browser_smoke_test = "passed"
+        print("BROWSER_SMOKE_TEST=passed")
+        print(opened)
+        print(f"BROWSER_SMOKE_SCREENSHOT_BYTES={len(screenshot.data)}")
+    except Exception as exc:
+        _browser_smoke_test = "failed"
+        print(f"BROWSER_SMOKE_TEST=failed: {type(exc).__name__}: {exc}")
+    finally:
+        await browser_close()
+
 async def health(_request):
-    return JSONResponse({"status": "ok", "service": "mustafa-ai-browser"})
+    return JSONResponse({"status": "ok", "service": "mustafa-ai-browser", "browser_smoke_test": _browser_smoke_test})
 
 app = Starlette(
     routes=[
@@ -141,6 +161,7 @@ app = Starlette(
         Mount("/", app=mcp.http_app(path="/mcp", transport="streamable-http")),
     ],
     middleware=[Middleware(BearerAuthMiddleware)],
+    on_startup=[startup_smoke_test],
 )
 
 if __name__ == "__main__":
