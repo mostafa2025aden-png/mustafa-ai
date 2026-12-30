@@ -62,7 +62,7 @@ form#bar{border-radius:20px;border-color:rgba(96,165,250,.25);padding:7px;box-sh
 #msgInput{min-height:40px}#sendBtn{background:linear-gradient(135deg,#0284c7,#4f46e5)}
 #sidebar{background:rgba(10,18,33,.99);border-left-color:rgba(125,180,220,.16)}
 .side-action-btn{padding:11px 12px;border-color:rgba(148,163,184,.11)}
-@media(max-width:650px){#chat{padding:12px;gap:12px}.msg{max-width:96%;font-size:14px}.input-container{padding-left:8px;padding-right:8px}header{gap:6px}.h-title{font-size:15px}.empty-welcome{padding:10px 8px 24px}}
+@media(max-width:650px){ #chat{padding:12px;gap:12px}.msg{max-width:96%;font-size:14px}.input-container{padding-left:8px;padding-right:8px}header{gap:6px}.h-title{font-size:15px}.empty-welcome{padding:10px 8px 24px}}
 </style>
 </head>
 <body>
