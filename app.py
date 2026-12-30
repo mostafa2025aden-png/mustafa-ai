@@ -1,4 +1,4 @@
-import os, re, json, base64, random, string, threading, requests, datetime, traceback, secrets, time, hashlib
+import os, re, json, base64, random, string, threading, requests, datetime, traceback, secrets, time, hashlib, xml.etree.ElementTree as ET
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
 from gemini_keys import get_gemini_api_keys
@@ -800,6 +800,62 @@ def _visitor_allowed(ip):
         return True
 
 
+# Lightweight public Blogger RSS retrieval for visitor answers.
+_VISITOR_BLOG_CACHE = {"expires": 0, "posts": []}
+_VISITOR_BLOG_CACHE_LOCK = threading.Lock()
+
+def _visitor_search_blog_posts(question, limit=3):
+    """Search recent public blog posts locally; never expose private Blogger actions."""
+    now = time.time()
+    with _VISITOR_BLOG_CACHE_LOCK:
+        cached_posts = list(_VISITOR_BLOG_CACHE.get("posts") or [])
+        cache_valid = now < float(_VISITOR_BLOG_CACHE.get("expires") or 0)
+    if not cache_valid:
+        try:
+            feed_url = "https://mustafa-guides.blogspot.com/feeds/posts/default?alt=rss&max-results=40"
+            response = requests.get(feed_url, headers={"User-Agent": "MustafaGuidesVisitorAI/1.0"}, timeout=8)
+            response.raise_for_status()
+            root = ET.fromstring(response.content)
+            fresh_posts = []
+            for item in root.findall(".//item"):
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                description = item.findtext("description") or ""
+                encoded = item.find("{http://purl.org/rss/1.0/modules/content/}encoded")
+                raw_content = (encoded.text if encoded is not None and encoded.text else description)
+                clean_content = re.sub(r"<(script|style)[^>]*>.*?</\\1>", " ", raw_content, flags=re.I | re.S)
+                clean_content = re.sub(r"<[^>]+>", " ", clean_content)
+                clean_content = re.sub(r"\\s+", " ", clean_content).strip()
+                if title and link.startswith("https://mustafa-guides.blogspot.com/"):
+                    fresh_posts.append({"title": title[:240], "url": link, "content": clean_content[:5000]})
+            cached_posts = fresh_posts
+            with _VISITOR_BLOG_CACHE_LOCK:
+                _VISITOR_BLOG_CACHE["posts"] = list(fresh_posts)
+                _VISITOR_BLOG_CACHE["expires"] = now + 300
+        except Exception as exc:
+            print(f"Visitor Blogger feed unavailable: {type(exc).__name__}")
+            if not cached_posts:
+                return []
+
+    stop_words = {"كيف", "ماذا", "هل", "لماذا", "متى", "أين", "من", "على", "في", "عن", "إلى",
+                  "هذا", "هذه", "ذلك", "مع", "بعد", "قبل", "أريد", "اشرح", "شرح", "طريقة",
+                  "مشكلة", "الهاتف", "الجوال", "المدونة", "مقال", "مقالات"}
+    words = {re.sub(r"^[وفتبكل]", "", token)
+             for token in re.findall(r"[\\u0600-\\u06FFa-zA-Z0-9]+", str(question or "").lower())}
+    words = {w for w in words if len(w) >= 2 and w not in stop_words}
+    if not words:
+        return []
+    ranked = []
+    for post in cached_posts:
+        title_words = set(re.findall(r"[\\u0600-\\u06FFa-zA-Z0-9]+", post.get("title", "").lower()))
+        content_words = set(re.findall(r"[\\u0600-\\u06FFa-zA-Z0-9]+", post.get("content", "")[:3000].lower()))
+        score = len(words & title_words) * 3 + len(words & content_words)
+        if score:
+            ranked.append((score, post))
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    return [post for _, post in ranked[:max(1, min(int(limit), 3))]]
+
+
 @app.route("/visitor", methods=["GET"])
 def visitor_widget():
     return """<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
@@ -842,11 +898,24 @@ def visitor_chat():
     keys = get_gemini_api_keys()
     if not keys:
         return jsonify({"reply": "المساعد غير متاح مؤقتاً. حاول لاحقاً."}), 503
+    matched_posts = _visitor_search_blog_posts(message)
+    if matched_posts:
+        article_context = "\\n\\n".join(
+            f"عنوان المقال: {post['title']}\\nرابط المقال: {post['url']}\\nمحتوى متاح: {post['content'][:2200]}"
+            for post in matched_posts
+        )
+    else:
+        article_context = "لم يُعثر على مقال مطابق في موجز المدونة المتاح حالياً."
+
     prompt = (
         "أنت مساعد تقني لزوار مدونة مصطفى Guides. أجب بالعربية الواضحة وباختصار مفيد. "
-        "ساعد في الشروحات التقنية العامة فقط. لا تدّعِ أنك قرأت مقالاً محدداً أو نفذت إجراءً. "
-        "لا تطلب كلمات مرور أو رموز تحقق أو بيانات شخصية. لا تنفذ أو تقترح إجراءات على حسابات المالك. "
-        "إذا كان السؤال خارج التقنية فاعتذر باختصار ووجّه المستخدم لموضوعات المدونة.\n\n"
+        "ابحث أولاً في سياق مقالات المدونة المرفق، واستند إليه عندما يكون مرتبطاً بالسؤال. "
+        "إذا استخدمت مقالاً، اذكر عنوانه وضع رابطه الكامل كما ورد دون تغييره. "
+        "إذا لم يوجد مقال مناسب، قل بوضوح إنك لم تجد شرحاً مطابقاً في المدونة ثم قدّم إجابة عامة مفيدة. "
+        "لا تخترع مقالات أو روابط أو معلومات غير موجودة في السياق. "
+        "لا تطلب كلمات مرور أو رموز تحقق أو بيانات شخصية. لا تنفذ إجراءات على حسابات المالك. "
+        "إذا كان السؤال خارج التقنية فاعتذر باختصار ووجّه المستخدم لموضوعات المدونة.\\n\\n"
+        f"مقالات المدونة ذات الصلة (قد تكون فارغة):\\n{article_context}\\n\\n"
         f"سؤال الزائر: {message}"
     )
     host = ".".join(["generativelanguage", "googleapis", "com"])
