@@ -4,7 +4,7 @@ import os
 
 def get_gemini_api_keys():
     """Return configured Gemini keys in priority order, de-duplicated."""
-    names = ("GOOGLE_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY_2", "GEMINI_API_KEY_3")
+    names = ("GEMINI_API_KEY", "GEMINI_API_KEY_2", "GEMINI_API_KEY_3", "GOOGLE_API_KEY")
     keys = []
     seen = set()
     for name in names:
