@@ -372,6 +372,7 @@ function startListening() {
     const fd = new FormData();
     fd.append('msg', promptWithNote);
     fd.append('room', roomId);
+    fd.append('voice_call', '1');
 
     try {
       const res = await fetch('/chat', {method:'POST', body:fd});
@@ -390,8 +391,16 @@ function startListening() {
         video.controls = true;
         aiB.parentElement.appendChild(video);
       }
-      if (replyText && isLiveActive) speakLiveReply(replyText);
-      else if (isLiveActive) startListening();
+      if (replyText && isLiveActive && data.audio) {
+        const audio = new Audio(data.audio);
+        audio.onended = function() { if (isLiveActive) setTimeout(startListening, 500); };
+        audio.onerror = function() { if (isLiveActive) speakLiveReply(replyText); };
+        audio.play().catch(function() { if (isLiveActive) speakLiveReply(replyText); });
+      } else if (replyText && isLiveActive) {
+        speakLiveReply(replyText);
+      } else if (isLiveActive) {
+        startListening();
+      }
     } catch (err) {
       aiB.textContent = '⚠️ تعذر الاتصال بالسيرفر، أعد المحاولة.';
       if (isLiveActive) startListening();
