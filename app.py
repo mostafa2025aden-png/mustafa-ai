@@ -823,9 +823,9 @@ def _visitor_search_blog_posts(question, limit=3):
                 description = item.findtext("description") or ""
                 encoded = item.find("{http://purl.org/rss/1.0/modules/content/}encoded")
                 raw_content = (encoded.text if encoded is not None and encoded.text else description)
-                clean_content = re.sub(r"<(script|style)[^>]*>.*?</\\1>", " ", raw_content, flags=re.I | re.S)
+                clean_content = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw_content, flags=re.I | re.S)
                 clean_content = re.sub(r"<[^>]+>", " ", clean_content)
-                clean_content = re.sub(r"\\s+", " ", clean_content).strip()
+                clean_content = re.sub(r"\s+", " ", clean_content).strip()
                 if title and link.startswith("https://mustafa-guides.blogspot.com/"):
                     fresh_posts.append({"title": title[:240], "url": link, "content": clean_content[:5000]})
             cached_posts = fresh_posts
@@ -841,14 +841,14 @@ def _visitor_search_blog_posts(question, limit=3):
                   "هذا", "هذه", "ذلك", "مع", "بعد", "قبل", "أريد", "اشرح", "شرح", "طريقة",
                   "مشكلة", "الهاتف", "الجوال", "المدونة", "مقال", "مقالات"}
     words = {re.sub(r"^[وفتبكل]", "", token)
-             for token in re.findall(r"[\\u0600-\\u06FFa-zA-Z0-9]+", str(question or "").lower())}
+             for token in re.findall(r"[\u0600-\u06FFa-zA-Z0-9]+", str(question or "").lower())}
     words = {w for w in words if len(w) >= 2 and w not in stop_words}
     if not words:
         return []
     ranked = []
     for post in cached_posts:
-        title_words = set(re.findall(r"[\\u0600-\\u06FFa-zA-Z0-9]+", post.get("title", "").lower()))
-        content_words = set(re.findall(r"[\\u0600-\\u06FFa-zA-Z0-9]+", post.get("content", "")[:3000].lower()))
+        title_words = set(re.findall(r"[\u0600-\u06FFa-zA-Z0-9]+", post.get("title", "").lower()))
+        content_words = set(re.findall(r"[\u0600-\u06FFa-zA-Z0-9]+", post.get("content", "")[:3000].lower()))
         score = len(words & title_words) * 3 + len(words & content_words)
         if score:
             ranked.append((score, post))
@@ -900,8 +900,8 @@ def visitor_chat():
         return jsonify({"reply": "المساعد غير متاح مؤقتاً. حاول لاحقاً."}), 503
     matched_posts = _visitor_search_blog_posts(message)
     if matched_posts:
-        article_context = "\\n\\n".join(
-            f"عنوان المقال: {post['title']}\\nرابط المقال: {post['url']}\\nمحتوى متاح: {post['content'][:2200]}"
+        article_context = "\n\n".join(
+            f"عنوان المقال: {post['title']}\nرابط المقال: {post['url']}\nمحتوى متاح: {post['content'][:2200]}"
             for post in matched_posts
         )
     else:
@@ -914,8 +914,8 @@ def visitor_chat():
         "إذا لم يوجد مقال مناسب، قل بوضوح إنك لم تجد شرحاً مطابقاً في المدونة ثم قدّم إجابة عامة مفيدة. "
         "لا تخترع مقالات أو روابط أو معلومات غير موجودة في السياق. "
         "لا تطلب كلمات مرور أو رموز تحقق أو بيانات شخصية. لا تنفذ إجراءات على حسابات المالك. "
-        "إذا كان السؤال خارج التقنية فاعتذر باختصار ووجّه المستخدم لموضوعات المدونة.\\n\\n"
-        f"مقالات المدونة ذات الصلة (قد تكون فارغة):\\n{article_context}\\n\\n"
+        "إذا كان السؤال خارج التقنية فاعتذر باختصار ووجّه المستخدم لموضوعات المدونة.\n\n"
+        f"مقالات المدونة ذات الصلة (قد تكون فارغة):\n{article_context}\n\n"
         f"سؤال الزائر: {message}"
     )
     host = ".".join(["generativelanguage", "googleapis", "com"])
