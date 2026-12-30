@@ -158,8 +158,16 @@ async def health(_request):
 
 @asynccontextmanager
 async def lifespan(_app):
-    await startup_smoke_test()
-    yield
+    smoke_task = asyncio.create_task(startup_smoke_test())
+    try:
+        yield
+    finally:
+        if not smoke_task.done():
+            smoke_task.cancel()
+            try:
+                await smoke_task
+            except asyncio.CancelledError:
+                pass
 
 app = Starlette(
     routes=[
