@@ -148,12 +148,14 @@ async def startup_smoke_test():
         await test_page.goto("https://example.com", wait_until="domcontentloaded", timeout=45000)
         page_text = await test_page.locator("body").inner_text(timeout=12000)
         screenshot = await test_page.screenshot(full_page=False, type="png")
+        page_title = await test_page.title()
+        print(f"BROWSER_SMOKE_TITLE={page_title!r}")
+        print(f"BROWSER_SMOKE_TEXT={page_text[:500]!r}")
+        print(f"BROWSER_SMOKE_SCREENSHOT_BYTES={len(screenshot)}")
         if "Example Domain" not in page_text or len(screenshot) < 100:
-            raise RuntimeError("Browser smoke test returned incomplete page content or screenshot.")
+            raise RuntimeError(f"Browser smoke test incomplete: title={page_title!r}, text={page_text[:200]!r}, screenshot_bytes={len(screenshot)}")
         _browser_smoke_test = "passed"
         print("BROWSER_SMOKE_TEST=passed")
-        print(f" BROWSER_SMOKE_TITLE={await test_page.title()}")
-        print(f"BROWSER_SMOKE_SCREENSHOT_BYTES={len(screenshot)}")
     except Exception as exc:
         _browser_smoke_test = "failed"
         print(f"BROWSER_SMOKE_TEST=failed: {type(exc).__name__}: {exc}")
