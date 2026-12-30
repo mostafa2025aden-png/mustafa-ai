@@ -1020,9 +1020,9 @@ def chat():
             source="web_voice", identity={"role": "OWNER"}
         )
         clean_rp = re.sub(r'[*_#`~>\[\]()]+', '', rp).strip()
-        # Keep live voice replies responsive: browser speech synthesis speaks the returned text.
-        # Server-side TTS performs several external network calls and delays the reply.
-        tts_path = ""
+        # Generate a real audio file on the server so Android devices do not depend
+        # on the browser's optional Arabic speech-synthesis engine.
+        tts_path = make_tts(clean_rp[:450]) if clean_rp else ""
         db = get_db()
         db.execute("INSERT INTO msgs(room_id, sender, text, mtype, murl) VALUES(?,?,?,?,?)", (rid, "ai", rp, "audio" if tts_path else "", tts_path or ""))
         db.commit()
