@@ -1011,9 +1011,14 @@ def chat():
     mems = "\n".join([x[0] for x in db.execute("SELECT fact FROM mems WHERE username=?", (u,)).fetchall()])
     hist = "\n".join([f"{x[0]}:{x[1][:150]}" for x in db.execute("SELECT sender, text FROM msgs WHERE room_id=? ORDER BY id DESC LIMIT 8", (rid,)).fetchall()[::-1]])
     full_msg = f"{msg}\n\nمحتوى PDF:\n{read_pdf(pd)}" if pd else msg
-    if "[VOICE_CALL]" in msg:
+    is_voice_call = request.form.get("voice_call", "").strip() == "1" or "[VOICE_CALL]" in msg
+    if is_voice_call:
         db.close()
-        rp, media = run_agent(full_msg, u, mems, hist, img_b64=b64, mime=mime, usage_source="web_voice")
+        # Route voice requests through the same ADK/legacy fallback chain as normal chat.
+        rp, media = __import__("agent_adk").chat_with_fallback(
+            full_msg, run_agent, u, mems, hist, b64, mime,
+            source="web_voice", identity={"role": "OWNER"}
+        )
         clean_rp = re.sub(r'[*_#`~>\[\]()]+', '', rp).strip()
         tts_path = make_tts(clean_rp[:300]) if clean_rp else ""
         db = get_db()
