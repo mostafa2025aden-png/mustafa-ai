@@ -63,6 +63,21 @@ form#bar{border-radius:20px;border-color:rgba(96,165,250,.25);padding:7px;box-sh
 #sidebar{background:rgba(10,18,33,.99);border-left-color:rgba(125,180,220,.16)}
 .side-action-btn{padding:11px 12px;border-color:rgba(148,163,184,.11)}
 @media(max-width:650px){ #chat{padding:12px;gap:12px}.msg{max-width:96%;font-size:14px}.input-container{padding-left:8px;padding-right:8px}header{gap:6px}.h-title{font-size:15px}.empty-welcome{padding:10px 8px 24px}}
+
+/* Full-screen voice experience */
+#liveVoiceModal{background:radial-gradient(ellipse at 50% 42%,#142d50 0%,#080d19 58%,#050811 100%)!important;gap:0!important;padding:24px!important;overflow:hidden}
+#liveVoiceModal .voice-shell{width:min(100%,560px);min-height:min(760px,92dvh);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:clamp(22px,6vh,54px) 18px 22px}
+#liveVoiceModal .voice-top{width:100%;display:flex;align-items:center;justify-content:space-between;color:#dbeafe}
+#liveVoiceModal .voice-orb{width:clamp(170px,48vw,260px);height:clamp(170px,48vw,260px);border-radius:50%;display:grid;place-items:center;position:relative;background:radial-gradient(circle at 35% 30%,#8be4ff 0%,#299de5 22%,#3155bd 48%,#172b62 72%,#0b1530 100%);box-shadow:0 0 35px #168de766,0 0 100px #3155bd55,inset 0 0 35px #b7f1ff55;animation:voiceFloat 4s ease-in-out infinite}
+#liveVoiceModal .voice-orb:before,#liveVoiceModal .voice-orb:after{content:"";position:absolute;inset:-15px;border:1px solid #66caff55;border-radius:50%;animation:voiceRing 3s ease-out infinite}
+#liveVoiceModal .voice-orb:after{inset:-30px;animation-delay:1.4s}
+#liveVoiceModal .voice-orb span{font-size:54px;filter:drop-shadow(0 3px 12px #001)}
+#liveVoiceModal .voice-status{min-height:58px;text-align:center;color:#dbeafe;font-size:16px;line-height:1.8;white-space:pre-line}
+#liveVoiceModal .voice-hint{color:#8198b8;font-size:12px;text-align:center}
+#liveVoiceModal .voice-end{width:64px;height:64px;border-radius:50%;background:#e33b52;color:white;border:1px solid #ff8290;font-size:25px;box-shadow:0 8px 30px #e11d4855;cursor:pointer}
+@keyframes voiceFloat{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-9px) scale(1.025)}}
+@keyframes voiceRing{0%{transform:scale(.92);opacity:.8}100%{transform:scale(1.28);opacity:0}}
+@media(prefers-reduced-motion:reduce){#liveVoiceModal .voice-orb,#liveVoiceModal .voice-orb:before,#liveVoiceModal .voice-orb:after{animation:none}}
 </style>
 </head>
 <body>
@@ -285,15 +300,22 @@ async function sendMsg(e){
   chatBox.scrollTop=chatBox.scrollHeight;
 }
 </script>
-<div id="liveVoiceModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:300;align-items:center;justify-content:center;flex-direction:column;gap:20px;padding:20px">
-  <div style="background:var(--bg-sidebar);border:1px solid var(--border-color);border-radius:20px;padding:30px;max-width:400px;width:100%;text-align:center;display:flex;flex-direction:column;gap:15px;box-shadow:0 10px 25px rgba(0,0,0,0.5)">
-    <h3 style="color:var(--accent);font-size:20px">🎙️ المحادثة الصوتية عبر المتصفح</h3>
-    <div id="liveStatus" style="color:var(--text-muted);font-size:15px;min-height:50px;display:flex;align-items:center;justify-content:center">يستخدم المتصفح التعرف على الكلام وقراءة الردود صوتياً.</div>
-    <div style="font-size:40px;animation:pulse 1.5s infinite">🎙️</div>
-    <button onclick="closeLiveVoice()" style="background:#dc2626;color:#fff;border:none;padding:10px 20px;border-radius:12px;font-weight:bold;cursor:pointer">إنهاء المحادثة</button>
-  </div>
-</div>
-<script>
+<div id="liveVoiceModal" style="display:none;position:fixed;inset:0;z-index:300;align-items:center;justify-content:center">
+  <section class="voice-shell" role="dialog" aria-modal="true" aria-label="المحادثة الصوتية">
+    <div class="voice-top">
+      <div style="font-weight:800;font-size:18px">✦ Mustafa AI</div>
+      <button type="button" onclick="closeLiveVoice()" aria-label="إغلاق" style="width:40px;height:40px;border-radius:50%;border:1px solid #45617f;background:#14243c;color:#eaf6ff;font-size:20px">×</button>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:34px">
+      <div class="voice-orb" aria-hidden="true"><span>✦</span></div>
+      <div>
+        <div id="liveStatus" class="voice-status">جاهز للمحادثة الصوتية</div>
+        <div class="voice-hint">تحدث بشكل طبيعي، وسيعود للاستماع بعد انتهاء الرد</div>
+      </div>
+    </div>
+    <button class="voice-end" type="button" onclick="closeLiveVoice()" aria-label="إنهاء المحادثة">■</button>
+  </section>
+</div><script>
 let recognition = null;
 let isLiveActive = false;
 
