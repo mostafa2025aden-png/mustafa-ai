@@ -43,6 +43,31 @@ form#bar{display:flex;align-items:flex-end;gap:8px;background:var(--bg-app);bord
 .icon-btn{background:transparent;color:var(--text-muted);border:none;width:36px;height:38px;border-radius:10px;font-size:18px;cursor:pointer;flex-shrink:0}
 #sendBtn{background:#0284c7;color:#fff;border:none;padding:0 16px;height:38px;border-radius:12px;font-weight:bold;font-size:14px;cursor:pointer;flex-shrink:0}
 #fileBadge{display:none;background:var(--bg-card);color:var(--accent);font-size:12px;padding:5px 10px;border-radius:8px}
+
+/* Mustafa AI refreshed home experience */
+:root{--accent:#55c7ff;--accent-2:#6578ff;--bg-app:#080d19;--bg-sidebar:#0c1527;--bg-card:#111e34;--border-color:rgba(148,163,184,.16)}
+body{background:radial-gradient(ellipse at 50% -20%,rgba(30,100,180,.18),transparent 55%),var(--bg-app)}
+header{position:sticky;top:0;min-height:62px;padding:11px clamp(12px,3vw,24px);background:rgba(10,18,33,.92);backdrop-filter:blur(14px);border-bottom:1px solid rgba(125,180,220,.13)}
+.h-title{letter-spacing:.2px}.h-title:before{content:"✦";display:grid;place-items:center;width:30px;height:30px;border-radius:10px;background:linear-gradient(135deg,#0ea5e9,#6366f1);color:#fff;font-size:17px;box-shadow:0 5px 20px rgba(14,165,233,.25)}
+.btn-top{min-height:36px;border-color:rgba(148,163,184,.14);transition:transform .18s,border-color .18s}.btn-top:active,.side-action-btn:active,.tool-card:active{transform:scale(.98)}
+#chat{padding:clamp(14px,3vw,26px);gap:16px}
+.msg{line-height:1.9}.ai{background:linear-gradient(145deg,rgba(19,34,59,.98),rgba(13,23,41,.98));border-color:rgba(96,165,250,.15);box-shadow:0 8px 26px rgba(0,0,0,.12)}
+.user{background:linear-gradient(135deg,#087ebc,#2563eb);box-shadow:0 7px 20px rgba(2,132,199,.16)}
+.welcome-tools{width:100%;max-width:900px;margin:0 auto;padding:22px clamp(14px,3vw,26px) 8px}
+.welcome-heading{font-size:clamp(22px,5vw,30px);font-weight:850;letter-spacing:-.5px;color:#f8fafc;margin-bottom:6px}
+.welcome-sub{font-size:13px;color:#9aabc2;line-height:1.8;margin-bottom:17px}
+.tool-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.tool-card{min-width:0;text-align:right;padding:14px 12px;border:1px solid rgba(125,170,220,.16);border-radius:16px;background:linear-gradient(145deg,rgba(20,37,64,.92),rgba(13,24,43,.96));color:#f1f5f9;cursor:pointer;display:flex;flex-direction:column;gap:7px;transition:transform .18s,border-color .18s,background .18s}
+.tool-card:hover{border-color:rgba(56,189,248,.55);background:linear-gradient(145deg,#172d4d,#101d34)}
+.tool-icon{width:34px;height:34px;display:grid;place-items:center;border-radius:11px;background:rgba(56,189,248,.12);font-size:18px}
+.tool-card strong{font-size:13px}.tool-card small{font-size:11px;line-height:1.6;color:#9aabc2}
+.input-container{background:rgba(10,18,33,.96);backdrop-filter:blur(14px);border-top-color:rgba(125,180,220,.14);padding:10px clamp(10px,2vw,18px) max(10px,env(safe-area-inset-bottom))}
+form#bar{border-radius:18px;border-color:rgba(96,165,250,.22);box-shadow:0 8px 30px rgba(0,0,0,.18);padding:7px}
+#msgInput{min-height:38px}#sendBtn{background:linear-gradient(135deg,#0284c7,#4f46e5);box-shadow:0 4px 14px rgba(37,99,235,.22)}
+#sidebar{background:rgba(10,18,33,.98);backdrop-filter:blur(16px);border-left-color:rgba(125,180,220,.16)}
+.side-action-btn{padding:11px 12px;border-color:rgba(148,163,184,.11)}
+@media(max-width:650px){.welcome-tools{padding-top:17px}.tool-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.tool-card{padding:12px;border-radius:14px}.tool-card small{font-size:10px}#chat{padding:12px;gap:12px}.msg{max-width:96%;font-size:14px}.input-container{padding-left:8px;padding-right:8px}header{gap:6px}.h-title{font-size:15px}}
+@media(min-width:651px){.welcome-tools{padding-top:26px}.tool-card{min-height:112px}}
 </style>
 </head>
 <body>
@@ -56,6 +81,17 @@ form#bar{display:flex;align-items:flex-end;gap:8px;background:var(--bg-app);bord
     <a href="/?room={{ cur_room }}" class="btn-top" style="text-decoration:none">🔄</a>
   </div>
 </header>
+
+<section class="welcome-tools" aria-label="أدوات مصطفى AI السريعة">
+  <div class="welcome-heading">ماذا تريد أن تنجز اليوم؟</div>
+  <p class="welcome-sub">مساعدك الذكي للبحث والبرمجة وصناعة المحتوى — اختر أداة أو اكتب طلبك مباشرة.</p>
+  <div class="tool-grid">
+    <button type="button" class="tool-card" onclick="setPrompt('ابحث على الويب عن إجابة موثوقة ومحدثة حول: ')"><span class="tool-icon">⌕</span><strong>بحث مباشر</strong><small>معلومات حديثة مع مصادر</small></button>
+    <button type="button" class="tool-card" onclick="setPrompt('ساعدني في كتابة أو مراجعة كود برمجي. المطلوب: ')"><span class="tool-icon">⌘</span><strong>مساعد البرمجة</strong><small>كتابة وتصحيح الأكواد</small></button>
+    <button type="button" class="tool-card" onclick="setPrompt('صمم صورة تقنية احترافية عالية الجودة بدون أشخاص حول: ')"><span class="tool-icon">▧</span><strong>إنشاء صورة</strong><small>تصميم بصري بالذكاء الاصطناعي</small></button>
+    <button type="button" class="tool-card" onclick="openLiveVoice()"><span class="tool-icon">◉</span><strong>محادثة صوتية</strong><small>تحدث واستمع للرد</small></button>
+  </div>
+</section>
 <div class="overlay" id="overlay" onclick="toggleSide()"></div>
 <aside id="sidebar">
   <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--border-color);flex-shrink:0">
