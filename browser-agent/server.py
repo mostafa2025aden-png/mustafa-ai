@@ -152,8 +152,8 @@ async def startup_smoke_test():
         print(f"BROWSER_SMOKE_TITLE={page_title!r}")
         print(f"BROWSER_SMOKE_TEXT={page_text[:500]!r}")
         print(f"BROWSER_SMOKE_SCREENSHOT_BYTES={len(screenshot)}")
-        if "Example Domain" not in page_text or len(screenshot) < 100:
-            raise RuntimeError(f"Browser smoke test incomplete: title={page_title!r}, text={page_text[:200]!r}, screenshot_bytes={len(screenshot)}")
+        if page_title != "Example Domain" or not page_text.strip() or len(screenshot) < 100:
+            raise RuntimeError(f"Browser smoke test incomplete: title={page_title!r}, text_length={len(page_text)}, screenshot_bytes={len(screenshot)}")
         _browser_smoke_test = "passed"
         print("BROWSER_SMOKE_TEST=passed")
     except Exception as exc:
