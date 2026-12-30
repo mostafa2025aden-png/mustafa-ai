@@ -137,21 +137,31 @@ _browser_smoke_test = "pending"
 
 async def startup_smoke_test():
     global _browser_smoke_test
+    test_browser = None
+    test_playwright = None
     try:
-        opened = await browser_open("https://example.com")
-        page_text = await browser_read()
-        screenshot = await browser_screenshot()
-        if "Example Domain" not in page_text or len(screenshot.data) < 100:
+        # Test Playwright directly: decorated FastMCP tools are FunctionTool objects,
+        # not ordinary Python callables.
+        test_playwright = await async_playwright().start()
+        test_browser = await test_playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        test_page = await test_browser.new_page()
+        await test_page.goto("https://example.com", wait_until="domcontentloaded", timeout=45000)
+        page_text = await test_page.locator("body").inner_text(timeout=12000)
+        screenshot = await test_page.screenshot(full_page=False, type="png")
+        if "Example Domain" not in page_text or len(screenshot) < 100:
             raise RuntimeError("Browser smoke test returned incomplete page content or screenshot.")
         _browser_smoke_test = "passed"
         print("BROWSER_SMOKE_TEST=passed")
-        print(opened)
-        print(f"BROWSER_SMOKE_SCREENSHOT_BYTES={len(screenshot.data)}")
+        print(f" BROWSER_SMOKE_TITLE={await test_page.title()}")
+        print(f"BROWSER_SMOKE_SCREENSHOT_BYTES={len(screenshot)}")
     except Exception as exc:
         _browser_smoke_test = "failed"
         print(f"BROWSER_SMOKE_TEST=failed: {type(exc).__name__}: {exc}")
     finally:
-        await browser_close()
+        if test_browser:
+            await test_browser.close()
+        if test_playwright:
+            await test_playwright.stop()
 
 async def health(_request):
     return JSONResponse({"status": "ok", "service": "mustafa-ai-browser", "browser_smoke_test": _browser_smoke_test})
