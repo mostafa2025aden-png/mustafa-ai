@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 import hmac
 import ipaddress
 import os
@@ -155,13 +156,18 @@ async def startup_smoke_test():
 async def health(_request):
     return JSONResponse({"status": "ok", "service": "mustafa-ai-browser", "browser_smoke_test": _browser_smoke_test})
 
+@asynccontextmanager
+async def lifespan(_app):
+    await startup_smoke_test()
+    yield
+
 app = Starlette(
     routes=[
         Route("/health", health, methods=["GET"]),
         Mount("/", app=mcp.http_app(path="/mcp", transport="streamable-http")),
     ],
     middleware=[Middleware(BearerAuthMiddleware)],
-    on_startup=[startup_smoke_test],
+    lifespan=lifespan,
 )
 
 if __name__ == "__main__":
