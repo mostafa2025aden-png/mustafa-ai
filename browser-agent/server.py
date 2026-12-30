@@ -27,7 +27,7 @@ def validate_url(url: str) -> str:
         raise ValueError("Only public http/https URLs are allowed.")
     host = parsed.hostname.lower()
     # Temporary connector-test mode is deliberately restricted to example.com.
-    if os.environ.get("BROWSER_AUTH_MODE", "bearer").lower() == "test" and host not in ("example.com", "www.example.com", "iana.org", "www.iana.org"):
+    if os.environ.get("BROWSER_AUTH_MODE", "bearer").lower() == "test" and host not in ("example.com", "www.example.com", "iana.org", "www.iana.org", "httpbin.org", "www.httpbin.org"):
         raise ValueError("Temporary unauthenticated test mode only permits example.com.")
     if host in ("localhost", "localhost.localdomain") or host.endswith((".local", ".internal")):
         raise ValueError("Local and internal hosts are blocked.")
