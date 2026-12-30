@@ -26,6 +26,9 @@ def validate_url(url: str) -> str:
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("Only public http/https URLs are allowed.")
     host = parsed.hostname.lower()
+    # Temporary connector-test mode is deliberately restricted to example.com.
+    if os.environ.get("BROWSER_AUTH_MODE", "bearer").lower() == "test" and host not in ("example.com", "www.example.com"):
+        raise ValueError("Temporary unauthenticated test mode only permits example.com.")
     if host in ("localhost", "localhost.localdomain") or host.endswith((".local", ".internal")):
         raise ValueError("Local and internal hosts are blocked.")
     try:
@@ -126,6 +129,10 @@ async def browser_close() -> str:
 class BearerAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         if request.url.path == "/health":
+            return await call_next(request)
+        # Temporary mode is only for the initial ChatGPT MCP handshake. The browser
+        # URL validator restricts it to example.com; switch back to bearer after test.
+        if os.environ.get("BROWSER_AUTH_MODE", "bearer").lower() == "test":
             return await call_next(request)
         expected = os.environ.get("BROWSER_API_TOKEN", "")
         supplied = request.headers.get("authorization", "")
