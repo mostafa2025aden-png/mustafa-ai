@@ -107,7 +107,7 @@ form#bar{border-radius:20px;border-color:rgba(96,165,250,.25);padding:7px;box-sh
 
   <div class="side-section-title">🎨 أدوات الوسائط والنظام</div>
   <div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0">
-    <button type="button" class="side-action-btn" onclick="sidePrompt('صمم صورة تقنية احترافية عالية الجودة 3D بدون أي أشخاص حول: ')">🎨 تصميم صورة احترافية</button>
+    <button type="button" class="side-action-btn" onclick="toggleSide();openImageStudio()">🎨 تصميم صورة احترافية</button>
     <button type="button" class="side-action-btn" onclick="toggleSide();openGallery()">🖼️ معرض الصور والفيديوهات</button>
     <button type="button" class="side-action-btn" onclick="toggleSide();openLiveVoice()">🎙️ محادثة صوتية حية</button>
     <button type="button" class="side-action-btn" onclick="checkSystemHealth()">🩺 فحص حالة النظام (/health)</button>
@@ -120,6 +120,16 @@ form#bar{border-radius:20px;border-color:rgba(96,165,250,.25);padding:7px;box-sh
     {% endfor %}
   </div>
 </aside>
+<div id="imageStudioModal" style="display:none;position:fixed;inset:0;background:rgba(2,6,23,.94);z-index:250;padding:18px;overflow-y:auto">
+  <div style="max-width:620px;margin:8vh auto;background:#0e1b31;border:1px solid #294568;border-radius:18px;padding:18px;color:#f8fafc">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h3 style="margin:0;color:#7dd3fc">🎨 استوديو تصميم الصور</h3><button type="button" class="btn-top" onclick="closeImageStudio()">✕</button></div>
+    <p style="color:#a9bdd5;font-size:13px;line-height:1.8">اكتب وصف الصورة بالعربي، وسيحوّله المحرك إلى صورة. التوليد المجاني محدود مؤقتاً بصورة كل 45 ثانية تقريباً.</p>
+    <textarea id="imagePrompt" rows="4" maxlength="1200" placeholder="مثال: تصميم واقعي لهاتف ذكي حديث على مكتب داكن، إضاءة سينمائية زرقاء، تفاصيل دقيقة، بدون كتابة أو شعارات..." style="width:100%;box-sizing:border-box;background:#071225;color:white;border:1px solid #355477;border-radius:12px;padding:13px;font:inherit;resize:vertical"></textarea>
+    <div style="display:flex;gap:8px;margin-top:12px"><button id="imageGenerateBtn" type="button" onclick="generateImageDirect()" style="flex:1;background:linear-gradient(135deg,#0284c7,#4f46e5);color:white;border:0;border-radius:12px;padding:13px;font-weight:800">إنشاء الصورة</button><button type="button" onclick="document.getElementById('imagePrompt').value=''" style="background:#263b58;color:white;border:0;border-radius:12px;padding:13px">مسح</button></div>
+    <div id="imageStudioStatus" style="margin-top:12px;color:#a9bdd5;font-size:13px;line-height:1.8"></div>
+    <div id="imageStudioResult" style="margin-top:12px"></div>
+  </div>
+</div>
 <div id="galleryModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:200;padding:16px;overflow-y:auto">
   <div style="max-width:750px;margin:10px auto;background:var(--bg-sidebar);border:1px solid var(--border-color);border-radius:16px;padding:16px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
@@ -162,6 +172,26 @@ form#bar{border-radius:20px;border-color:rgba(96,165,250,.25);padding:7px;box-sh
   </form>
 </div>
 <script>
+function openImageStudio(){document.getElementById('imageStudioModal').style.display='block';}
+function closeImageStudio(){document.getElementById('imageStudioModal').style.display='none';}
+async function generateImageDirect(){
+  const prompt=document.getElementById('imagePrompt').value.trim();
+  const btn=document.getElementById('imageGenerateBtn');
+  const status=document.getElementById('imageStudioStatus');
+  const result=document.getElementById('imageStudioResult');
+  if(!prompt){status.textContent='اكتب وصف الصورة أولاً.';return;}
+  btn.disabled=true;btn.textContent='جاري إنشاء الصورة...';status.textContent='يتم الاتصال بمحرك الصور المجاني...';result.innerHTML='';
+  try{
+    const res=await fetch('/generate_image',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt})});
+    const data=await res.json();
+    if(!res.ok||!data.ok){status.textContent=data.reply||'تعذر إنشاء الصورة.';return;}
+    status.textContent=data.reply||'تم إنشاء الصورة.';
+    const img=document.createElement('img');img.src=data.image;img.alt=prompt;img.loading='lazy';img.style='display:block;width:100%;height:auto;border-radius:12px;margin-top:10px;border:1px solid #355477';
+    result.appendChild(img);
+    const a=document.createElement('a');a.href=data.image;a.target='_blank';a.rel='noopener';a.textContent='فتح الصورة بالحجم الكامل';a.style='display:inline-block;margin-top:10px;color:#7dd3fc';result.appendChild(a);
+  }catch(e){status.textContent='تعذر الاتصال بالسيرفر. حاول مرة أخرى.';}
+  finally{btn.disabled=false;btn.textContent='إنشاء الصورة';}
+}
 function formatMD(t){
   let s=t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   s=s.replace(/```[\w-]*\n([\s\S]*?)```/g,'<pre class="code-block"><button type="button" class="code-copy" onclick="copyCode(this)">📋 نسخ الكود</button><code>$1</code></pre>');
