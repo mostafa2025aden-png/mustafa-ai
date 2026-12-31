@@ -6,7 +6,8 @@ Cloud-hosted Chromium + Playwright browser exposed through a protected MCP Strea
 - browser_open: open public HTTP(S) pages
 - browser_read: extract visible page text
 - browser_screenshot: capture current viewport
-- browser_click_link: click links only (no buttons/forms)
+- browser_click_link: click links by exact accessible name
+- browser_click_button: click a visible button by exact accessible name; high-impact actions are blocked
 - browser_fill: fill a field without submitting
 - browser_back / browser_close
 
@@ -29,7 +30,8 @@ For temporary development only, BROWSER_AUTH_MODE=test disables OAuth and restri
 ## Safety
 - OAuth-protected MCP endpoints; /health is public.
 - Blocks localhost, private, reserved and local network destinations.
-- Does not click submit buttons or execute purchases, publishing, deletion, or settings changes.
+- Button clicks are available by exact accessible name; destructive and financially consequential button labels are blocked.
+- Does not execute purchases, publishing, deletion, or other high-impact actions.
 - Credentials must never be sent in chat.
 
 ## Deploy
