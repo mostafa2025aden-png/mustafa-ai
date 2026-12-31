@@ -106,6 +106,31 @@ async def browser_click_link(link_text: str) -> str:
         return f"Title: {await page.title()}\nURL: {page.url}"
 
 @mcp.tool()
+async def browser_click_button(button_text: str) -> str:
+    """Click a visible button by its exact accessible name. High-impact actions are blocked."""
+    blocked_terms = (
+        "delete", "remove", "purchase", "buy", "pay", "checkout",
+        "publish", "post", "send", "transfer", "subscribe", "unsubscribe",
+        "حذف", "شراء", "ادفع", "الدفع", "نشر", "إرسال", "تحويل", "اشتراك"
+    )
+    normalized = button_text.strip().casefold()
+    if not normalized:
+        raise ValueError("A non-empty exact button name is required.")
+    if any(term in normalized for term in blocked_terms):
+        raise ValueError("This button action is blocked because it may be destructive or financially consequential.")
+    async with _lock:
+        page = await ensure_page()
+        button = page.get_by_role("button", name=button_text, exact=True)
+        if await button.count() == 0:
+            raise ValueError("No button found with that exact accessible name.")
+        await button.first.click()
+        try:
+            await page.wait_for_load_state("domcontentloaded", timeout=15000)
+        except Exception:
+            pass
+        return f"Clicked button: {button_text}\\nTitle: {await page.title()}\\nURL: {page.url}"
+
+@mcp.tool()
 async def browser_fill(label_or_placeholder: str, value: str) -> str:
     """Fill a field by exact label or placeholder. Never submits the form."""
     async with _lock:
