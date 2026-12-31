@@ -631,6 +631,26 @@ def quick_action():
         return jsonify({"ok": False, "reply": "تعذر تنفيذ الإجراء. التفاصيل مسجلة أدناه.", "tools": results}), 500
 
 
+@app.route("/generate_image", methods=["POST"])
+def generate_image_direct():
+    if not session.get("is_owner"):
+        return jsonify({"ok": False, "reply": "سجّل الدخول أولاً."}), 401
+    data = request.get_json(silent=True) or {}
+    prompt = str(data.get("prompt") or "").strip()
+    if not prompt:
+        return jsonify({"ok": False, "reply": "اكتب وصف الصورة أولاً."}), 400
+    if len(prompt) > 1200:
+        return jsonify({"ok": False, "reply": "الوصف طويل جداً؛ اختصره إلى 1200 حرف."}), 400
+    try:
+        image_url = make_image(prompt)
+        if not image_url:
+            return jsonify({"ok": False, "reply": "تعذر إنشاء الصورة حالياً. قد يكون الحد المجاني المؤقت مستخدماً؛ انتظر 45 ثانية ثم جرّب."}), 503
+        return jsonify({"ok": True, "reply": "تم إنشاء الصورة.", "image": image_url})
+    except Exception as exc:
+        print(f"Direct image generation failed: {type(exc).__name__}: {str(exc)[:180]}")
+        return jsonify({"ok": False, "reply": "حدث خطأ أثناء إنشاء الصورة. جرّب مرة أخرى بعد قليل."}), 500
+
+
 @app.route("/health", methods=["GET"])
 def health():
     result = {"status": "ok"}
