@@ -412,29 +412,50 @@ def make_image(prompt, overlay_text="", width=1200, height=675):
 
     img_bytes = None
 
-    cf_acc = (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip()
-    cf_tok = (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip()
-    if cf_acc and cf_tok:
-        try:
-            cf_url = f"https://api.cloudflare.com/client/v4/accounts/{cf_acc}/ai/run/@cf/black-forest-labs/flux-1-schnell"
-            cf_res = requests.post(
-                cf_url,
-                headers={"Authorization": f"Bearer {cf_tok}", "Content-Type": "application/json"},
-                json={"prompt": enhanced_prompt[:2000], "steps": 4},
-                timeout=35
-            )
-            if cf_res.status_code == 200:
-                cf_data = cf_res.json()
-                b64_img = (cf_data.get("result") or {}).get("image") or cf_data.get("image")
-                if b64_img:
-                    raw = base64.b64decode(b64_img)
-                    if len(raw) > 10 * 1024:
-                        img_bytes = raw
-        except Exception:
-            pass
+    # Paid Cloudflare generation is disabled unless the owner explicitly opts in.
+    if (os.environ.get("ENABLE_CLOUDFLARE_IMAGE_GENERATION") or "").strip().lower() in ("1", "true", "yes", "on"):
+        cf_acc = (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip()
+        cf_tok = (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip()
+        if cf_acc and cf_tok:
+            try:
+                cf_url = f"https://api.cloudflare.com/client/v4/accounts/{cf_acc}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+                cf_res = requests.post(
+                    cf_url,
+                    headers={"Authorization": f"Bearer {cf_tok}", "Content-Type": "application/json"},
+                    json={"prompt": enhanced_prompt[:2000], "steps": 4},
+                    timeout=35
+                )
+                if cf_res.status_code == 200:
+                    cf_data = cf_res.json()
+                    b64_img = (cf_data.get("result") or {}).get("image") or cf_data.get("image")
+                    if b64_img:
+                        raw = base64.b64decode(b64_img)
+                        if len(raw) > 10 * 1024:
+                            img_bytes = raw
+            except Exception as exc:
+                print(f"Cloudflare image provider failed: {type(exc).__name__}")
 
     if img_bytes:
         img_bytes = _normalize_image_bytes(img_bytes)
+
+    # Anonymous Pollinations Classic fallback: documented as free/no-key,
+    # with one image per 45 seconds per outbound IP and max 768x768.
+    if not img_bytes:
+        try:
+            classic_url = "https://image.pollinations.ai/prompt/" + urllib.parse.quote(enhanced_prompt[:1200], safe="")
+            poll_res = requests.get(
+                classic_url,
+                params={"width": min(int(width or 768), 768), "height": min(int(height or 768), 768), "nologo": "true"},
+                headers=H,
+                timeout=(10, 90),
+                allow_redirects=True,
+            )
+            if poll_res.status_code == 200 and "image" in (poll_res.headers.get("Content-Type") or "").lower():
+                img_bytes = _normalize_image_bytes(poll_res.content)
+            else:
+                print(f"Pollinations image generation returned HTTP {poll_res.status_code}")
+        except Exception as exc:
+            print(f"Pollinations free image generation failed: {type(exc).__name__}")
 
     if not img_bytes and _paid_gemini_image_generation_enabled():
         try:
