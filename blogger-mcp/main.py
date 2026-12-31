@@ -535,6 +535,7 @@ def seo_audit(post_id: str | None = None, blog_id: str | None = None,
     for post in posts:
         content = post.get("content", "") or ""
         title = post.get("title", "") or ""
+        description_available = "searchDescription" in post
         description = post.get("searchDescription", "") or ""
         h1_count = len(re.findall(r"<h1\b", content, flags=re.I))
         headings = len(re.findall(r"<h[1-6]\b", content, flags=re.I))
@@ -545,7 +546,8 @@ def seo_audit(post_id: str | None = None, blog_id: str | None = None,
         issues = []
         if not title: issues.append("missing_title")
         elif len(title) < 30 or len(title) > 65: issues.append("title_length_outside_30_65")
-        if not description: issues.append("missing_search_description")
+        if not description_available: issues.append("search_description_not_exposed_by_blogger_api")
+        elif not description: issues.append("missing_search_description")
         elif len(description) < 70 or len(description) > 160: issues.append("search_description_length_outside_70_160")
         if h1_count == 0: issues.append("missing_h1")
         if h1_count > 1: issues.append("multiple_h1")
@@ -555,8 +557,10 @@ def seo_audit(post_id: str | None = None, blog_id: str | None = None,
         audits.append({"post_id": post.get("id"), "title": title, "url": post.get("url"),
                        "word_count": word_count, "heading_count": headings, "h1_count": h1_count,
                        "image_count": len(images), "images_missing_alt": missing_alt,
-                       "link_count": links, "search_description": description, "issues": issues})
-    return {"items": audits, "posts_audited": len(audits), "note": "Heuristic checks only; not a Google ranking or indexing verdict."}
+                       "link_count": links, "search_description": description if description_available else None,
+                       "search_description_status": "available" if description_available else "not_exposed_by_blogger_api",
+                       "issues": issues})
+    return {"items": audits, "posts_audited": len(audits), "note": "Heuristic checks only; not a Google ranking or indexing verdict. Blogger API v3 does not expose the per-post searchDescription field, so that field is reported as unavailable rather than falsely marked missing."}
 
 
 @mcp.tool
