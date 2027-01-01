@@ -1,5 +1,6 @@
 from python_tool import run_python
 from blogger_audit import blogger_audit as _run_blogger_audit
+from blogger_seo_tool import make_permalink, make_search_description, save_metadata
 import os, time, uuid, urllib.parse, requests, subprocess, re, io, contextlib, imageio_ffmpeg, xml.etree.ElementTree as ET, base64, json as _json, html
 from html.parser import HTMLParser
 from pypdf import PdfReader
@@ -686,7 +687,20 @@ def blogger_manager(action, title="", content="", labels="", post_id="", image_u
             res = requests.post(api_base, headers=headers, json=payload, timeout=20)
             if res.status_code in (200, 201):
                 data = res.json()
-                return f"تم نشر المقال بنجاح! الرابط: {data.get('url', 'غير متوفر')}"
+                post_id_created = str(data.get("id") or "")
+                seo_permalink = make_permalink(title)
+                seo_description = make_search_description(title, content)
+                seo_note = ""
+                try:
+                    save_metadata(title, seo_permalink, seo_description, post_id_created)
+                    seo_note = (
+                        "\\nبيانات SEO جرى توليدها وربطها بسجل المقال داخل Mustafa AI (لم تُطبّق داخل Blogger):"
+                        f"\\nالرابط المقترح: {seo_permalink}"
+                        f"\\nوصف البحث: {seo_description}"
+                    )
+                except Exception as seo_exc:
+                    seo_note = f"\\nتعذر حفظ بيانات SEO محلياً: {type(seo_exc).__name__}"
+                return f"تم نشر المقال بنجاح! الرابط: {data.get('url', 'غير متوفر')}{seo_note}"
             return f"فشل نشر المقال: {res.text}"
 
         elif action == "list":
