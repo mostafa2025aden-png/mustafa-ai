@@ -1,6 +1,7 @@
 import re
+import uuid
 from datetime import datetime, timezone
-from db import get_db
+from tenant_store import _connect, _execute
 
 _ARABIC_MAP = {
     "ا":"a","أ":"a","إ":"e","آ":"aa","ب":"b","ت":"t","ث":"th","ج":"j","ح":"h","خ":"kh",
@@ -35,11 +36,15 @@ def save_metadata(title, permalink, description, post_id=""):
         raise ValueError("الرابط الثابت طويل جداً؛ الحد 90 حرفاً.")
     if not description or len(description) > 160:
         raise ValueError("وصف البحث مطلوب ويجب ألا يتجاوز 160 حرفاً.")
-    db = get_db()
+    db = _connect()
+    record_id = str(uuid.uuid4())
     try:
-        db.execute("CREATE TABLE IF NOT EXISTS blogger_seo_metadata (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, permalink TEXT NOT NULL, search_description TEXT NOT NULL, post_id TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'local_only', created_at TEXT NOT NULL)")
-        db.execute("INSERT INTO blogger_seo_metadata(title, permalink, search_description, post_id, status, created_at) VALUES(?,?,?,?,?,?)", (title, permalink, description, post_id, "local_only", datetime.now(timezone.utc).isoformat()))
+        _execute(db, "CREATE TABLE IF NOT EXISTS blogger_seo_metadata (id TEXT PRIMARY KEY, title TEXT NOT NULL, permalink TEXT NOT NULL, search_description TEXT NOT NULL, post_id TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'local_only', created_at TEXT NOT NULL)", ())
+        _execute(db, "INSERT INTO blogger_seo_metadata(id, title, permalink, search_description, post_id, status, created_at) VALUES(?,?,?,?,?,?,?)", (record_id, title, permalink, description, post_id, "local_only", datetime.now(timezone.utc).isoformat()))
         db.commit()
-        return db.execute("SELECT last_insert_rowid()").fetchone()[0]
+        return record_id
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
