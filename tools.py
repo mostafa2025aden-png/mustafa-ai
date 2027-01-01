@@ -694,12 +694,12 @@ def blogger_manager(action, title="", content="", labels="", post_id="", image_u
                 try:
                     save_metadata(title, seo_permalink, seo_description, post_id_created)
                     seo_note = (
-                        "\\nبيانات SEO جرى توليدها وربطها بسجل المقال داخل Mustafa AI (لم تُطبّق داخل Blogger):"
-                        f"\\nالرابط المقترح: {seo_permalink}"
-                        f"\\nوصف البحث: {seo_description}"
+                        "\nبيانات SEO جرى توليدها وربطها بسجل المقال داخل Mustafa AI (لم تُطبّق داخل Blogger):"
+                        f"\nالرابط المقترح: {seo_permalink}"
+                        f"\nوصف البحث: {seo_description}"
                     )
                 except Exception as seo_exc:
-                    seo_note = f"\\nتعذر حفظ بيانات SEO محلياً: {type(seo_exc).__name__}"
+                    seo_note = f"\nتعذر حفظ بيانات SEO محلياً: {type(seo_exc).__name__}"
                 return f"تم نشر المقال بنجاح! الرابط: {data.get('url', 'غير متوفر')}{seo_note}"
             return f"فشل نشر المقال: {res.text}"
 
