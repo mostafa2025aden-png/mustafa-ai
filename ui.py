@@ -100,6 +100,7 @@ form#bar{border-radius:20px;border-color:rgba(96,165,250,.25);padding:7px;box-sh
   <div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0">
     <button type="button" class="side-action-btn" onclick="sidePrompt('ابحث في جوجل عن أهم الأخبار والمشاكل التقنية اليوم في اليمن والخليج لعام 2026 واقترح علي 3 أفكار مقالات جديدة لا تكرر مقالات مدونتي')">💡 اقتراح مقالات اليوم</button>
     <button type="button" class="side-action-btn" onclick="sidePrompt('ابحث في جوجل وافتح مصدرين للتحقق، ثم اكتب مقالاً تقنياً احترافياً لعام 2026 بطول 1200+ كلمة مع صورة بدون أشخاص وروابط داخلية حقيقية وتصنيفات دقيقة وانشره في مدونتي الآن')">✍️ نشر مقال احترافي</button>
+    <button type="button" class="side-action-btn" onclick="toggleSide();openSeoTool()">🔗 رابط المقال ووصف البحث</button>
     <button type="button" class="side-action-btn" onclick="sidePrompt('حدّث مقال أسعار الذهب اليوم في اليمن (عدن وصنعاء) بالأرقام الحقيقية من نتائج البحث الآن')">🪙 تحديث أسعار الذهب</button>
     <button type="button" class="side-action-btn" onclick="sidePrompt('افحص مدونتي بالكامل عبر blogger_manager_bot(action=\"list\") و gsc_inspector(action=\"analytics\") واعرض تقريراً شاملاً بنقاط القوة والضعف')">🔍 فحص المدونة والسيو (GSC)</button>
     <button type="button" class="side-action-btn" onclick="sidePrompt('استدعِ gsc_inspector(action=\"analytics\") واعرض كلمات البحث والنقرات والظهور لآخر 30 يوماً حرفياً')">📊 تحليلات البحث (Analytics)</button>
@@ -120,6 +121,25 @@ form#bar{border-radius:20px;border-color:rgba(96,165,250,.25);padding:7px;box-sh
     {% endfor %}
   </div>
 </aside>
+
+<div id="seoToolModal" style="display:none;position:fixed;inset:0;background:rgba(2,6,23,.96);z-index:260;padding:16px;overflow-y:auto">
+  <div style="max-width:650px;margin:5vh auto;background:#0e1b31;border:1px solid #294568;border-radius:18px;padding:18px;color:#f8fafc">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h3 style="margin:0;color:#7dd3fc">أداة الرابط الثابت ووصف البحث</h3><button type="button" class="btn-top" onclick="closeSeoTool()">✕</button></div>
+    <p style="color:#a9bdd5;font-size:13px;line-height:1.8;margin-bottom:12px">أدخل العنوان والمحتوى. ستقترح الأداة رابطاً إنجليزياً ووصفاً مختصراً، ثم تحفظهما داخل Mustafa AI قبل النشر.</p>
+    <label for="seoTitle">عنوان المقال</label>
+    <input id="seoTitle" type="text" maxlength="300" placeholder="عنوان المقال" style="width:100%;margin:6px 0 12px;padding:12px;background:#071225;color:white;border:1px solid #355477;border-radius:10px">
+    <label for="seoContent">محتوى المقال</label>
+    <textarea id="seoContent" rows="5" placeholder="الصق محتوى المقال هنا لاستخراج وصف مناسب..." style="width:100%;margin:6px 0 12px;padding:12px;background:#071225;color:white;border:1px solid #355477;border-radius:10px"></textarea>
+    <button type="button" class="side-action-btn" onclick="previewSeoMetadata()">توليد الرابط والوصف</button>
+    <label for="seoPermalink">الرابط الثابت (إنجليزي)</label>
+    <input id="seoPermalink" type="text" maxlength="90" placeholder="clean-english-permalink" style="width:100%;margin:6px 0 12px;padding:12px;background:#071225;color:white;border:1px solid #355477;border-radius:10px;direction:ltr;text-align:left">
+    <label for="seoDescription">وصف البحث</label>
+    <textarea id="seoDescription" rows="3" maxlength="160" placeholder="وصف واضح لا يتجاوز 160 حرفاً" style="width:100%;margin:6px 0 6px;padding:12px;background:#071225;color:white;border:1px solid #355477;border-radius:10px"></textarea>
+    <div id="seoCount" style="color:#94a3b8;font-size:12px;text-align:left;direction:ltr">0/160</div>
+    <button id="seoSaveBtn" type="button" onclick="saveSeoMetadata()" style="width:100%;margin-top:12px;background:#0284c7;color:white;border:0;border-radius:10px;padding:13px;font-weight:800">حفظ بيانات SEO</button>
+    <div id="seoToolStatus" style="margin-top:12px;color:#a9bdd5;font-size:13px;line-height:1.9;white-space:pre-line"></div>
+  </div>
+</div>
 <div id="imageStudioModal" style="display:none;position:fixed;inset:0;background:rgba(2,6,23,.94);z-index:250;padding:18px;overflow-y:auto">
   <div style="max-width:620px;margin:8vh auto;background:#0e1b31;border:1px solid #294568;border-radius:18px;padding:18px;color:#f8fafc">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h3 style="margin:0;color:#7dd3fc">🎨 استوديو تصميم الصور</h3><button type="button" class="btn-top" onclick="closeImageStudio()">✕</button></div>
@@ -633,5 +653,39 @@ document.addEventListener('click', function(e) {
 });
 </script>
 
+
+<script>
+function openSeoTool(){document.getElementById('seoToolModal').style.display='block';}
+function closeSeoTool(){document.getElementById('seoToolModal').style.display='none';}
+const seoArabicMap={'ا':'a','أ':'a','إ':'e','آ':'aa','ب':'b','ت':'t','ث':'th','ج':'j','ح':'h','خ':'kh','د':'d','ذ':'th','ر':'r','ز':'z','س':'s','ش':'sh','ص':'s','ض':'d','ط':'t','ظ':'z','ع':'a','غ':'gh','ف':'f','ق':'q','ك':'k','ل':'l','م':'m','ن':'n','ه':'h','ة':'h','و':'w','ي':'y','ى':'a','ؤ':'w','ئ':'y'};
+function previewSeoMetadata(){
+ const title=document.getElementById('seoTitle').value.trim();
+ const content=document.getElementById('seoContent').value;
+ if(!title){document.getElementById('seoToolStatus').textContent='اكتب عنوان المقال أولاً.';return;}
+ let slug=Array.from(title.toLowerCase()).map(c=>seoArabicMap[c]??c).join('').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').replace(/-{2,}/g,'-').slice(0,90).replace(/-+$/,'');
+ const plain=content.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
+ const desc=(title+(plain?': '+plain:'')).slice(0,155).replace(/[ ,،؛-]+$/,'');
+ document.getElementById('seoPermalink').value=slug;
+ document.getElementById('seoDescription').value=desc;
+ updateSeoCount();
+ document.getElementById('seoToolStatus').textContent='تم توليد معاينة. راجع الرابط والوصف ثم احفظهما.';
+}
+function updateSeoCount(){const n=document.getElementById('seoDescription').value.length;document.getElementById('seoCount').textContent=n+'/160';}
+document.getElementById('seoDescription').addEventListener('input',updateSeoCount);
+async function saveSeoMetadata(){
+ const title=document.getElementById('seoTitle').value.trim(), content=document.getElementById('seoContent').value;
+ const permalink=document.getElementById('seoPermalink').value.trim(), search_description=document.getElementById('seoDescription').value.trim();
+ const status=document.getElementById('seoToolStatus'), btn=document.getElementById('seoSaveBtn');
+ if(!title||!permalink||!search_description){status.textContent='أكمل العنوان والرابط والوصف أولاً.';return;}
+ btn.disabled=true;btn.textContent='جارٍ الحفظ...';
+ try{
+  const res=await fetch('/seo_metadata',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,content,permalink,search_description})});
+  const data=await res.json();
+  if(!res.ok||!data.ok){status.textContent=data.error||'تعذر الحفظ.';return;}
+  status.textContent='حُفظت البيانات داخل Mustafa AI. رقم السجل: '+data.id+'\n'+data.notice+'\n\nالرابط: '+data.permalink+'\nالوصف: '+data.search_description;
+ }catch(e){status.textContent='تعذر الاتصال بالخادم.';}
+ finally{btn.disabled=false;btn.textContent='حفظ بيانات SEO';}
+}
+</script>
 </body>
 </html>"""

@@ -1,6 +1,7 @@
 import os, re, json, base64, random, string, threading, requests, datetime, traceback, secrets, time, hashlib, xml.etree.ElementTree as ET
 from flask import Flask, request, jsonify, render_template_string, session
 from db import get_db
+from blogger_seo_tool import make_permalink, make_search_description, save_metadata
 from gemini_keys import get_gemini_api_keys
 from task_store import create_task, get_task, update_task
 from integration_status import integration_credential_status
@@ -726,6 +727,30 @@ def login():
 def logout():
     session.clear()
     return jsonify({"ok": True})
+
+
+
+@app.route("/seo_metadata", methods=["POST"])
+def seo_metadata():
+    if not session.get("is_owner"):
+        return jsonify({"ok": False, "error": "غير مصرح"}), 401
+    data = request.get_json(silent=True) or {}
+    title = str(data.get("title") or "").strip()
+    content = str(data.get("content") or "")
+    permalink = str(data.get("permalink") or make_permalink(title)).strip().lower()
+    description = str(data.get("search_description") or make_search_description(title, content)).strip()
+    try:
+        record_id = save_metadata(title, permalink, description, data.get("post_id", ""))
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    return jsonify({
+        "ok": True,
+        "id": record_id,
+        "permalink": permalink,
+        "search_description": description,
+        "status": "local_only",
+        "notice": "تم الحفظ داخل Mustafa AI فقط. Blogger API لا يحفظ هذين الحقلين؛ أدخلهما في إعدادات مشاركة Blogger قبل نشر المقال."
+    })
 
 
 @app.route("/")
