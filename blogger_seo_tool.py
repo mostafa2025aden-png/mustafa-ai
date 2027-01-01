@@ -40,7 +40,7 @@ def save_metadata(title, permalink, description, post_id=""):
     record_id = str(uuid.uuid4())
     try:
         _execute(db, "CREATE TABLE IF NOT EXISTS blogger_seo_metadata (id TEXT PRIMARY KEY, title TEXT NOT NULL, permalink TEXT NOT NULL, search_description TEXT NOT NULL, post_id TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'local_only', created_at TEXT NOT NULL)", ())
-        _execute(db, "INSERT INTO blogger_seo_metadata(id, title, permalink, search_description, post_id, status, created_at) VALUES(?,?,?,?,?,?,?)", (record_id, title, permalink, description, post_id, "local_only", datetime.now(timezone.utc).isoformat()))
+        _execute(db, "INSERT INTO blogger_seo_metadata(id, title, permalink, search_description, post_id, status, created_at) VALUES(?,?,?,?,?,?,?)", (record_id, title, permalink, description, post_id, "pending_blogger_editor", datetime.now(timezone.utc).isoformat()))
         db.commit()
         return record_id
     except Exception:
