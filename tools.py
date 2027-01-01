@@ -678,6 +678,11 @@ def blogger_manager(action, title="", content="", labels="", post_id="", image_u
 
     try:
         if action == "post":
+            # Generate SEO metadata before sending the post to Blogger.
+            seo_permalink = make_permalink(title)
+            seo_description = make_search_description(title, content)
+            if not seo_permalink or not seo_description:
+                return "تعذر تجهيز بيانات SEO؛ أوقفنا النشر حتى لا يخرج المقال ناقص التجهيز."
             full_content = image_html + content
             payload = {
                 "title": title,
@@ -688,8 +693,6 @@ def blogger_manager(action, title="", content="", labels="", post_id="", image_u
             if res.status_code in (200, 201):
                 data = res.json()
                 post_id_created = str(data.get("id") or "")
-                seo_permalink = make_permalink(title)
-                seo_description = make_search_description(title, content)
                 seo_note = ""
                 try:
                     save_metadata(title, seo_permalink, seo_description, post_id_created)
